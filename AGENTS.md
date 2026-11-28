@@ -104,6 +104,12 @@ three a side. Rules it is easy to break:
 
 - **Time a card by how much there is to read.** A one-line post and a long one are both
   "text"; giving them the same seconds means one drags and the other leaves too early.
+- **The media pane has no intrinsic height.** Its image is absolutely positioned so tall media
+  letterboxes instead of cropping, which means it collapses to nothing in an `auto` grid row.
+  It belongs in the flexible row; moving anything into or out of `.content` means checking that.
+- **The avatar always draws something.** Platforms are not reliable about handing one over —
+  Reddit never does, X's markup moves — so the circle falls back to an initial, and an image
+  that fails to load is removed rather than left as a gap where a face should be.
 - **`title` is a heading, `text` is the body.** Only the body is justified — a short headline
   stretched across a column looks broken. Reddit fills `title`; X has none and fills `text`.
 - **A rail with no replies collapses to zero width.** A card without replies must get the full
@@ -115,6 +121,15 @@ three a side. Rules it is easy to break:
 
 `src/core/layout.js` owns the configuration and validates it, falling back to defaults on junk —
 a broken stored value must never blank the screen.
+
+## Colour
+
+One accent, defined once per page as `--accent`: GitHub's button green, `#238636`.
+
+- **Small text uses `--accent-text`** (`#3fb950`). The darker green is 4.28:1 on the player's
+  background, under the 4.5 small text needs; the lighter one is 7.79:1. Same palette, used the
+  way GitHub uses it — bars, tiles and logos in the dark green, counts and flags in the light.
+- **Check the ratio before picking a shade**, rather than after someone cannot read it.
 
 ## The logo
 

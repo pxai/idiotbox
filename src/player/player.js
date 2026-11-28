@@ -139,6 +139,43 @@ function fillRail(rail, slots, around, platform) {
  * Returns the fragment, the rails actually used, and the <video> if there is
  * one, so the caller can wire playback to it.
  */
+/**
+ * The person, as a circle.
+ *
+ * Always something: platforms do not reliably hand over an avatar — Reddit
+ * never does, and X's markup moves — so a missing or dead image leaves the
+ * initial rather than an empty space where a face should be.
+ */
+function buildAvatar(author) {
+  const avatar = el('div', 'avatar');
+  const named = (author.name || author.handle || '').replace(/^(@|u\/|r\/)/, '');
+  avatar.textContent = named.charAt(0).toUpperCase() || '\u2022';
+
+  if (author.avatarUrl) {
+    const img = el('img');
+    img.src = author.avatarUrl;
+    img.alt = '';
+    // A url that will not load falls back to the initial underneath.
+    img.addEventListener('error', () => img.remove());
+    avatar.append(img);
+  }
+
+  return avatar;
+}
+
+/** The person and their handle, as one block. */
+function buildAuthor(item) {
+  const author = el('div', 'author');
+  author.append(buildAvatar(item.author));
+
+  const names = el('div', 'author-names');
+  names.append(el('div', 'author-name', item.author.name));
+  if (item.author.handle) names.append(el('div', 'author-handle', item.author.handle));
+  author.append(names);
+
+  return author;
+}
+
 function buildCard(item) {
   const type = primaryMediaType(item);
   const fragment = document.createDocumentFragment();
@@ -153,19 +190,6 @@ function buildCard(item) {
   fragment.append(leftRail);
 
   const content = el('div', `content${state.layout.justifyBody ? ' justify-body' : ''}`);
-
-  const author = el('div', 'author');
-  if (item.author.avatarUrl) {
-    const avatar = el('img');
-    avatar.src = item.author.avatarUrl;
-    avatar.alt = '';
-    author.append(avatar);
-  }
-  const names = el('div', 'author-names');
-  names.append(el('div', 'author-name', item.author.name));
-  if (item.author.handle) names.append(el('div', 'author-handle', item.author.handle));
-  author.append(names);
-  content.append(author);
 
   if (type !== 'none') {
     const media = el('div', 'media');
@@ -189,7 +213,10 @@ function buildCard(item) {
     content.append(media);
   }
 
+  // The person sits with the words, not stranded at the top of the column:
+  // you read who wrote it as you start reading what they wrote.
   const body = el('div', 'content-body');
+  body.append(buildAuthor(item));
   if (item.title) body.append(el('h1', 'post-title', item.title));
   if (item.text) body.append(el('p', 'post-text', item.text));
   content.append(body);

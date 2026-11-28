@@ -31,9 +31,14 @@ const inner = svg
   .trim();
 
 if (!inner) throw new Error(`${source} has no artwork inside its <svg>`);
-if (/fill="(?!currentColor)[^"]+"/.test(inner)) {
-  // A hardcoded fill would ignore the page it is drawn on.
-  throw new Error(`${source} pins a fill colour; use fill="currentColor" on the <svg>`);
+// A pinned fill ignores the page it is drawn on — and an editor writes it
+// into `style="fill:#000"` as readily as into a fill attribute, where it is
+// easy to miss and renders the logo invisible on a dark background.
+if (/fill="(?!currentColor)[^"]+"/.test(inner) || /style="[^"]*\bfill\s*:/.test(inner)) {
+  throw new Error(
+    `${source} pins a fill colour (attribute or style). Strip it and let the ` +
+      'root <svg fill="currentColor"> decide, or the logo cannot be themed.',
+  );
 }
 
 const file = `/**

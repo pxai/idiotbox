@@ -21,7 +21,7 @@ import { dirname, join, resolve } from 'node:path';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SIZES = [16, 32, 48, 128];
-const TILE = '#ec4899';
+const TILE = '#238636';
 const GLYPH = '#ffffff';
 
 try {
