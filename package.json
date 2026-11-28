@@ -1,0 +1,16 @@
+{
+  "name": "idiotbox",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Chrome extension that turns logged-in social feeds into a lean-back TV channel.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/",
+    "check:manifest": "node scripts/check-manifest.js",
+    "build": "node scripts/build.js",
+    "verify": "npm run check:manifest && npm test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

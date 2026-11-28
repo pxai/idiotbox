@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Idiotbox</title>
+    <style>
+      :root { color-scheme: dark; }
+      body {
+        width: 240px;
+        margin: 0;
+        padding: 16px;
+        background: #0a0a0a;
+        color: #f5f5f5;
+        font: 13px/1.4 system-ui, sans-serif;
+      }
+      h1 { margin: 0 0 12px; font-size: 15px; letter-spacing: 0.02em; }
+      button {
+        width: 100%;
+        padding: 10px;
+        border: 0;
+        border-radius: 8px;
+        background: #ec4899;
+        color: #fff;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:hover { background: #f472b6; }
+      fieldset { margin: 14px 0 0; padding: 0; border: 0; }
+      legend { padding: 0 0 6px; color: #a3a3a3; font-size: 11px; text-transform: uppercase; }
+      label { display: flex; gap: 8px; align-items: center; padding: 3px 0; }
+      #status { margin: 10px 0 0; color: #a3a3a3; font-size: 11px; min-height: 1.4em; }
+    </style>
+  </head>
+  <body>
+    <h1>Idiotbox</h1>
+    <button id="launch">Launch Idiotbox</button>
+    <fieldset id="sources">
+      <legend>Sources</legend>
+      <label><input type="checkbox" data-platform="x" /> X</label>
+      <label><input type="checkbox" data-platform="reddit" /> Reddit</label>
+      <label><input type="checkbox" data-platform="instagram" /> Instagram</label>
+    </fieldset>
+    <p id="status"></p>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>
