@@ -273,6 +273,20 @@ A queue filled only when it runs dry repeats itself; one filled without limits i
 Both failures are avoided in the same place: `src/core/feeder.js` decides *what* to do next and
 *whether it is allowed yet*, as a pure function, and the service worker only carries it out.
 
+- **"Enough" means unplayed, never queued.** The queue only grows — played
+  cards stay in it — so any budget measured against its total size stops
+  collection for good once it has ever been reached, and the channel loops.
+  `remaining` is the count of cards the player has not shown.
+- **The queue is what is left to watch, not a history.** Played cards are
+  dropped from it. The player cannot remember across a reload what it
+  showed, so keeping them meant every reopen replayed the same backlog from
+  the top while the worker, seeing a large queue, decided it had plenty.
+- **Replies must never outrank content.** A reply is one page load for one
+  card; a content action brings back a dozen. Replies sat above content in
+  the priority list, and since there is nearly always a card without
+  replies, almost every action went on replies. Simulated over an hour that
+  is 49 of 60 actions and a channel empty for 36 minutes of it.
+
 - **Add new collection paths to the policy, not beside it.** A path that calls a site directly,
   on its own timer, is outside the pacing rules and will eventually embarrass us.
 - **The ceilings are a backstop, not a target.** In normal running the queue reaches
@@ -295,6 +309,26 @@ Both failures are avoided in the same place: `src/core/feeder.js` decides *what*
   "nothing here" for a page that had not finished rendering — that is permanent, and wrong.
 - **Pace through `collector.pause()`.** Inline timers hide the rules about how we treat other
   people's sites, and make the tests sit through them.
+
+`node --test test/service-worker.test.js` boots the real worker against a fake `chrome`,
+which is the only place these show up. Simulate an hour before believing a pacing change.
+
+## One tab, and it is ours
+
+A tab is unavoidable: X and Reddit render their feeds client-side in a logged-in session, both
+refuse to be framed, and an offscreen document cannot host them. Reading the DOM of a real page
+is the premise. One is enough, and there is exactly one — pinned, muted, never focused, closed
+when the player goes away.
+
+- **Every page visit goes through `useTab(url, options, work)`**, which queues turns on that
+  tab. Collection runs the platforms together and a reply fetch can land mid-collection; with a
+  tab each, two collectors racing both found none registered and both opened one, which is
+  where the extra pages came from. With one tab it would mean scraping a page something else
+  had just navigated away.
+- **Never a tab the user opened.** Preferring an already-open tab saved a page load and cost
+  the user a page scrolling under them while they were reading it.
+- **Mute with a follow-up `tabs.update`:** `tabs.create` has no such option, and an autoplaying
+  video in a pinned tab nobody asked for is the rudest thing this extension could do.
 
 ## Writing collectors
 

@@ -6,6 +6,11 @@ tabs — no platform APIs, no servers, nothing leaves your browser.
 
 Sources: **X** and **Reddit**, interleaved. Instagram is not built yet.
 
+While the channel is playing it keeps **one** pinned, muted background tab of its own and reads
+the rendered page there. It never touches a tab you opened, and it closes its own when you stop
+watching. A tab is unavoidable: both sites render their feeds client-side and refuse to be
+framed, so there is no way to read them without a real page.
+
 Status: **MVP feature-complete, pending a live run.** See [TASKS.md](./TASKS.md).
 
 ## Try it in Chrome

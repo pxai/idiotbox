@@ -9,16 +9,16 @@
  * Each platform's batch is collected separately and then round-robined, so the
  * playlist cuts between sources rather than playing one feed to exhaustion.
  */
-import { XCollector } from '../collectors/x-collector.js';
-import { RedditCollector } from '../collectors/reddit-collector.js';
-import { createQueueManager } from '../core/queue-manager.js';
-import { createDeduplicator } from '../core/deduplicator.js';
-import { interleave } from '../core/playlist.js';
-import { randomDelay } from '../collectors/base-collector.js';
-import { planNextAction } from '../core/feeder.js';
-import { createFeedState } from '../core/feed-state.js';
-import { SETTINGS_KEY, resolveSettings } from '../core/settings.js';
-import { chromeStorage } from '../storage.js';
+import { XCollector } from "../collectors/x-collector.js";
+import { RedditCollector } from "../collectors/reddit-collector.js";
+import { createQueueManager } from "../core/queue-manager.js";
+import { createDeduplicator } from "../core/deduplicator.js";
+import { interleave } from "../core/playlist.js";
+import { randomDelay } from "../collectors/base-collector.js";
+import { planNextAction } from "../core/feeder.js";
+import { createFeedState } from "../core/feed-state.js";
+import { SETTINGS_KEY, resolveSettings } from "../core/settings.js";
+import { chromeStorage } from "../storage.js";
 
 /** Don't hammer a site: at most one collection run per platform per window. */
 const COOLDOWN_MS = 20_000;
@@ -85,44 +85,11 @@ function waitForLoad(tabId, timeoutMs = 15_000) {
       resolve(ok);
     };
     const listener = (id, info) => {
-      if (id === tabId && info.status === 'complete') done(true);
+      if (id === tabId && info.status === "complete") done(true);
     };
     const timer = setTimeout(() => done(false), timeoutMs);
     chrome.tabs.onUpdated.addListener(listener);
   });
-}
-
-/**
- * An already-open tab is best: it is logged in and costs nothing. Otherwise
- * open one pinned and muted so it stays out of the way.
- */
-async function findOrOpenTab(collector) {
-  // Exclude our own work tab: it sits on a post or search page, which matches
-  // the same URL patterns, and scraping (or scrolling) that instead of a feed
-  // would be both wrong and rude.
-  const workTabId = await feedState.getOwnTab(WORK_TAB_KEY);
-  const open = (await chrome.tabs.query({ url: collector.urlPatterns })).filter(
-    (tab) => tab.id !== workTabId,
-  );
-  if (open.length) return open[0];
-
-  const existingOwn = await feedState.getOwnTab(collector.platform);
-  if (existingOwn) {
-    try {
-      return await chrome.tabs.get(existingOwn);
-    } catch {
-      await feedState.forgetOwnTab(collector.platform);
-    }
-  }
-
-  const tab = await chrome.tabs.create({
-    url: collector.openUrl,
-    pinned: true,
-    active: false,
-  });
-  await feedState.setOwnTab(collector.platform, tab.id);
-  await waitForLoad(tab.id);
-  return tab;
 }
 
 /**
@@ -140,36 +107,46 @@ async function findOrOpenTab(collector) {
  */
 async function collectFrom(platform, { urgent = false } = {}) {
   const makeCollector = collectors[platform];
-  if (!makeCollector) return { items: [], reason: 'no collector' };
+  if (!makeCollector) return { items: [], reason: "no collector" };
 
   const window = urgent ? URGENT_COOLDOWN_MS : COOLDOWN_MS;
   if (!(await feedState.cooledDown(platform, window))) {
-    return { items: [], reason: 'cooling down' };
+    return { items: [], reason: "cooling down" };
   }
   await feedState.markRun(platform);
 
   const collector = makeCollector();
 
   try {
-    const tab = await findOrOpenTab(collector);
-    collector.bindTo(tab.id);
+    // One tab, always ours, taken in turn. It used to keep a tab per
+    // platform plus a work tab, and to prefer a tab the user already had
+    // open — which meant scrolling a page they were reading.
+    return await useTab(
+      collector.openUrl,
+      { keepIfLoaded: true },
+      async (tabId) => {
+        collector.bindTo(tabId);
 
-    if (!(await collector.isLoggedIn())) {
-      return { items: [], reason: `not logged in to ${platform}` };
-    }
+        if (!(await collector.isLoggedIn())) {
+          return { items: [], reason: `not logged in to ${platform}` };
+        }
 
-    const seen = await collector.extractVisibleItems();
+        const seen = await collector.extractVisibleItems();
 
-    // What is on screen is three or four posts — X renders about a screenful
-    // and recycles the nodes behind it. A visit that stops there is a page
-    // load spent on a handful of cards, which is how the channel ended up
-    // showing the same three posts. Scroll and keep every pass.
-    if (!(await playerIsWatching())) return { items: await dedup.filterNew(seen), reason: 'player left' };
+        // What is on screen is three or four posts — X renders about a
+        // screenful and recycles the nodes behind it. A visit that stops there
+        // is a page load spent on a handful of cards, which is how the channel
+        // ended up showing the same three posts. Scroll and keep every pass.
+        if (!(await playerIsWatching())) {
+          return { items: await dedup.filterNew(seen), reason: "player left" };
+        }
 
-    const scrolled = await collector.scrollAndLoadMore(urgent ? SCROLL_PASSES_URGENT : SCROLL_PASSES);
-    const fresh = await dedup.filterNew([...seen, ...scrolled]);
+        const passes = urgent ? SCROLL_PASSES_URGENT : SCROLL_PASSES;
+        const scrolled = await collector.scrollAndLoadMore(passes);
 
-    return { items: fresh };
+        return { items: await dedup.filterNew([...seen, ...scrolled]) };
+      },
+    );
   } catch (error) {
     console.warn(`[${platform}] collection failed:`, error.message);
     return { items: [], reason: error.message };
@@ -177,14 +154,19 @@ async function collectFrom(platform, { urgent = false } = {}) {
 }
 
 async function collectAll({ urgent = false } = {}) {
-  if (!(await playerIsWatching())) return { added: 0, reasons: ['player not watching'] };
+  if (!(await playerIsWatching()))
+    return { added: 0, reasons: ["player not watching"] };
 
   const sources = (await settings()).sources;
-  const enabled = Object.keys(sources).filter((p) => sources[p] && collectors[p]);
+  const enabled = Object.keys(sources).filter(
+    (p) => sources[p] && collectors[p],
+  );
 
-  if (!enabled.length) return { added: 0, reasons: ['no sources enabled'] };
+  if (!enabled.length) return { added: 0, reasons: ["no sources enabled"] };
 
-  const results = await Promise.all(enabled.map((p) => collectFrom(p, { urgent })));
+  const results = await Promise.all(
+    enabled.map((p) => collectFrom(p, { urgent })),
+  );
 
   // Round-robin the platforms, then queue once. Ids are recorded even when the
   // queue rejects an item, so it is not re-parsed on every pass.
@@ -209,9 +191,9 @@ async function collectAll({ urgent = false } = {}) {
  *    navigate — a tab the user opened is never touched;
  *  - one post at a time, with a floor between them.
  */
-const REPLY_RUN_KEY = '__replies';
+const REPLY_RUN_KEY = "__replies";
 const REPLY_COOLDOWN_MS = 10_000;
-const WORK_TAB_KEY = '__work';
+const WORK_TAB_KEY = "__work";
 const MAX_REPLIES = 8;
 /** Scroll passes per visit: enough to be worth the page load. */
 const SCROLL_PASSES = 3;
@@ -225,16 +207,63 @@ const MAX_REPLY_ATTEMPTS = 3;
 let replyInFlight = false;
 
 /**
- * The one tab Idiotbox navigates: post pages, the trends page, trend
- * searches. Created on first use, reused after, and closed with the rest
- * when the player goes away. A tab the user opened is never touched.
+ * The one tab Idiotbox owns. Everything happens here: timelines, trend
+ * pages, searches, post pages, both platforms.
+ *
+ * A tab is unavoidable. X and Reddit render their feeds client-side in a
+ * logged-in session, both refuse to be framed, and an offscreen document
+ * cannot host them — reading the DOM of a real page is the entire premise.
+ * But one is enough, and this is it: pinned, muted, never focused, closed
+ * when the player goes away.
+ *
+ * It is also never a tab the user opened. Preferring an already-open tab
+ * saved a page load and cost the user a page scrolling under them while
+ * they were reading it.
  */
-async function workTab(url) {
+/**
+ * Operations queue for the tab rather than sharing it.
+ *
+ * Collection runs the platforms together, and a reply fetch can land in the
+ * middle of one. With a tab each that merely wasted tabs — two collectors
+ * racing to open one both found none registered and opened their own, which
+ * is where the extra pages came from. With one tab it would also mean
+ * scraping a page that something else had just navigated away.
+ */
+let tabQueue = Promise.resolve();
+
+/**
+ * Take the tab, put it on `url`, do the work, hand it back.
+ *
+ * @param {string} url
+ * @param {{keepIfLoaded?: boolean}} options
+ * @param {(tabId: number) => Promise<any>} work
+ */
+function useTab(url, options, work) {
+  const run = async () => work(await acquireTab(url, options));
+  const next = tabQueue.then(run, run);
+  // The chain must survive a failed turn, or one error stops the channel.
+  tabQueue = next.then(
+    () => {},
+    () => {},
+  );
+  return next;
+}
+
+async function acquireTab(url, { keepIfLoaded = false } = {}) {
   const existing = await feedState.getOwnTab(WORK_TAB_KEY);
 
   if (existing) {
     try {
-      await chrome.tabs.get(existing);
+      const tab = await chrome.tabs.get(existing);
+      // Collecting a timeline twice running should scroll the page further,
+      // not reload it to the top: the posts past the fold are the new ones.
+      if (
+        keepIfLoaded &&
+        typeof tab.url === "string" &&
+        tab.url.startsWith(url)
+      ) {
+        return existing;
+      }
       await chrome.tabs.update(existing, { url });
       await waitForLoad(existing);
       return existing;
@@ -245,6 +274,13 @@ async function workTab(url) {
 
   const tab = await chrome.tabs.create({ url, pinned: true, active: false });
   await feedState.setOwnTab(WORK_TAB_KEY, tab.id);
+  // `create` has no muted option, and an autoplaying video in a pinned tab
+  // you did not ask for is the rudest thing this extension could do.
+  try {
+    await chrome.tabs.update(tab.id, { muted: true });
+  } catch {
+    // Not fatal: a tab that cannot be muted is still a usable tab.
+  }
   await waitForLoad(tab.id);
   return tab.id;
 }
@@ -262,67 +298,83 @@ async function collectRepliesFor(itemId) {
    * most cards silently never got replies.
    */
   if (!(await playerIsWatching())) {
-    return { attached: 0, reason: 'player not watching', retry: true };
+    return { attached: 0, reason: "player not watching", retry: true };
   }
-  if (replyInFlight) return { attached: 0, reason: 'busy', retry: true };
+  if (replyInFlight) return { attached: 0, reason: "busy", retry: true };
   // The feeder paces itself; this floor is for the player's direct requests.
-  if (!feedInFlight && !(await feedState.cooledDown(REPLY_RUN_KEY, REPLY_COOLDOWN_MS))) {
-    return { attached: 0, reason: 'cooling down', retry: true };
+  if (
+    !feedInFlight &&
+    !(await feedState.cooledDown(REPLY_RUN_KEY, REPLY_COOLDOWN_MS))
+  ) {
+    return { attached: 0, reason: "cooling down", retry: true };
   }
 
   const item = (await queue.all()).find((queued) => queued.id === itemId);
-  if (!item) return { attached: 0, reason: 'not queued' };
-  if (item.repliesFetchedAt) return { attached: 0, reason: 'already fetched' };
-  if (!item.originalUrl) return { attached: 0, reason: 'no post url' };
+  if (!item) return { attached: 0, reason: "not queued" };
+  if (item.repliesFetchedAt) return { attached: 0, reason: "already fetched" };
+  if (!item.originalUrl) return { attached: 0, reason: "no post url" };
 
   const collector = collectors[item.platform]?.();
-  if (!collector?.supportsReplies) return { attached: 0, reason: 'replies unsupported' };
+  if (!collector?.supportsReplies)
+    return { attached: 0, reason: "replies unsupported" };
 
   replyInFlight = true;
   await feedState.markRun(REPLY_RUN_KEY);
 
   try {
-    const tabId = await workTab(item.originalUrl);
-    // Let the thread render before reading it.
-    await new Promise((resolve) => setTimeout(resolve, randomDelay()));
+    return await useTab(item.originalUrl, {}, async (tabId) => {
+      // Let the thread render before reading it.
+      await new Promise((resolve) => setTimeout(resolve, randomDelay()));
 
-    // The player may have stopped watching during the page load.
-    if (!(await playerIsWatching())) {
-      return { attached: 0, reason: 'player not watching', retry: true };
-    }
+      // The player may have stopped watching during the page load.
+      if (!(await playerIsWatching())) {
+        return { attached: 0, reason: "player not watching", retry: true };
+      }
 
-    collector.bindTo(tabId);
+      collector.bindTo(tabId);
 
-    // Wait for the thread, rather than guessing at a delay. Reading an empty
-    // page and recording "no replies" is how a post ends up permanently
-    // without them.
-    const ready = await collector.waitUntilReady();
-    const replies = ready ? await collector.extractReplies(MAX_REPLIES) : [];
-    const attempts = (item.replyAttempts ?? 0) + 1;
+      // Wait for the thread, rather than guessing at a delay. Reading an empty
+      // page and recording "no replies" is how a post ends up permanently
+      // without them.
+      const ready = await collector.waitUntilReady();
+      const replies = ready ? await collector.extractReplies(MAX_REPLIES) : [];
+      const attempts = (item.replyAttempts ?? 0) + 1;
 
-    // We are on the post page anyway, so pick up the body while we are here:
-    // Reddit shows only a headline in a listing, and the self-text lives
-    // here. Never overwrite text we already have.
-    const patch = { replies, replyAttempts: attempts };
-    if (ready && !item.text) {
-      const body = await collector.extractBody();
-      if (body) patch.text = body;
-    }
+      // We are on the post page anyway, so pick up the body while we are here:
+      // Reddit shows only a headline in a listing, and the self-text lives
+      // here. Never overwrite text we already have.
+      const patch = { replies, replyAttempts: attempts };
+      if (ready && !item.text) {
+        const body = await collector.extractBody();
+        if (body) patch.text = body;
+      }
 
-    // Only call it settled when the page actually rendered — or when we have
-    // tried often enough that something else is wrong.
-    const settled = ready || attempts >= MAX_REPLY_ATTEMPTS;
-    if (settled) patch.repliesFetchedAt = Date.now();
+      // Only call it settled when the page actually rendered — or when we have
+      // tried often enough that something else is wrong.
+      const settled = ready || attempts >= MAX_REPLY_ATTEMPTS;
+      if (settled) patch.repliesFetchedAt = Date.now();
 
-    await queue.updateItem(item.id, patch);
-    return { attached: replies.length, body: Boolean(patch.text), retry: !settled };
+      await queue.updateItem(item.id, patch);
+      return {
+        attached: replies.length,
+        body: Boolean(patch.text),
+        retry: !settled,
+      };
+    });
   } catch (error) {
-    console.warn(`[${item.platform}] replies failed for ${item.id}:`, error.message);
+    console.warn(
+      `[${item.platform}] replies failed for ${item.id}:`,
+      error.message,
+    );
     const attempts = (item.replyAttempts ?? 0) + 1;
     const patch = { replyAttempts: attempts };
     if (attempts >= MAX_REPLY_ATTEMPTS) patch.repliesFetchedAt = Date.now();
     await queue.updateItem(item.id, patch);
-    return { attached: 0, reason: error.message, retry: attempts < MAX_REPLY_ATTEMPTS };
+    return {
+      attached: 0,
+      reason: error.message,
+      retry: attempts < MAX_REPLY_ATTEMPTS,
+    };
   } finally {
     replyInFlight = false;
   }
@@ -348,7 +400,7 @@ async function settings() {
  * timeline is one finite page, so a channel fed only from it circles. Reading
  * a topic's Top posts brings in things worth watching that it never had.
  */
-const TOPICS_KEY = 'topics';
+const TOPICS_KEY = "topics";
 
 /**
  * One action at a time. This one may stay in memory: a restarted worker has
@@ -373,25 +425,35 @@ async function collectTopics() {
     if (!collector?.supportsTopics) continue;
 
     try {
-      if (collector.topicsUrl) {
-        const tabId = await workTab(collector.topicsUrl);
-        await new Promise((resolve) => setTimeout(resolve, randomDelay()));
-        if (!(await playerIsWatching())) break;
-        collector.bindTo(tabId);
-        loaded += 1;
-      }
-
       // Reddit's topics are a list the person chooses; X's are scraped.
-      const chosen = platform === 'reddit' ? (await settings()).reddit.subreddits : null;
-      for (const query of chosen ?? (await collector.extractTopics())) {
-        topics.push({ platform, query });
-      }
+      const chosen =
+        platform === "reddit" ? (await settings()).reddit.subreddits : null;
+
+      const found =
+        chosen ??
+        (collector.topicsUrl
+          ? await useTab(collector.topicsUrl, {}, async (tabId) => {
+              await new Promise((resolve) =>
+                setTimeout(resolve, randomDelay()),
+              );
+              if (!(await playerIsWatching())) return null;
+              collector.bindTo(tabId);
+              loaded += 1;
+              return collector.extractTopics();
+            })
+          : await collector.extractTopics());
+
+      if (found === null) break;
+      for (const query of found) topics.push({ platform, query });
     } catch (error) {
       console.warn(`[${platform}] topics failed:`, error.message);
     }
   }
 
-  await chromeStorage.set(TOPICS_KEY, { items: interleaveTopics(topics), fetchedAt: Date.now() });
+  await chromeStorage.set(TOPICS_KEY, {
+    items: interleaveTopics(topics),
+    fetchedAt: Date.now(),
+  });
   return { topics: topics.length, loaded };
 }
 
@@ -412,19 +474,21 @@ function interleaveTopics(topics) {
 async function collectTopic(topic) {
   const collector = collectors[topic?.platform]?.();
   const url = collector?.topicUrl?.(topic.query);
-  if (!url) return { added: 0, reason: 'no topic url' };
+  if (!url) return { added: 0, reason: "no topic url" };
 
-  const tabId = await workTab(url);
-  await new Promise((resolve) => setTimeout(resolve, randomDelay()));
-  if (!(await playerIsWatching())) return { added: 0, reason: 'player not watching' };
+  return useTab(url, {}, async (tabId) => {
+    await new Promise((resolve) => setTimeout(resolve, randomDelay()));
+    if (!(await playerIsWatching()))
+      return { added: 0, reason: "player not watching" };
 
-  collector.bindTo(tabId);
-  const items = await collector.extractVisibleItems();
-  const fresh = await dedup.filterNew(items);
-  const { added } = await queue.append(fresh);
-  await dedup.markSeen(fresh);
+    collector.bindTo(tabId);
+    const items = await collector.extractVisibleItems();
+    const fresh = await dedup.filterNew(items);
+    const { added } = await queue.append(fresh);
+    await dedup.markSeen(fresh);
 
-  return { added, topic: `${topic.platform}/${topic.query}` };
+    return { added, topic: `${topic.platform}/${topic.query}` };
+  });
 }
 
 /**
@@ -453,7 +517,7 @@ async function nextItemNeedingReplies(upcoming = []) {
 
 /** One tick: do at most one thing, if the policy says anything is due. */
 async function runFeedTick(remaining, upcoming = []) {
-  if (feedInFlight) return { ok: true, action: null, reason: 'busy' };
+  if (feedInFlight) return { ok: true, action: null, reason: "busy" };
 
   const now = Date.now();
   const { history, topicCursor } = await feedState.feedView(now);
@@ -462,22 +526,25 @@ async function runFeedTick(remaining, upcoming = []) {
   const pending = await nextItemNeedingReplies(upcoming);
   const { feed } = await settings();
 
-  const plan = planNextAction({
-    now,
-    playerWatching: await playerIsWatching(),
-    inFlight: feedInFlight || replyInFlight,
-    remaining: remaining ?? items.length,
-    queueSize: items.length,
-    topics: await chromeStorage.get(TOPICS_KEY, null),
-    topicCursor,
-    needsReplies: Boolean(pending),
-    history,
-  }, feed);
+  const plan = planNextAction(
+    {
+      now,
+      playerWatching: await playerIsWatching(),
+      inFlight: feedInFlight || replyInFlight,
+      remaining: remaining ?? items.length,
+      queueSize: items.length,
+      topics: await chromeStorage.get(TOPICS_KEY, null),
+      topicCursor,
+      needsReplies: Boolean(pending),
+      history,
+    },
+    feed,
+  );
 
   if (!plan) return { ok: true, action: null, queued: items.length };
 
   console.info(
-    `[feeder] ${plan.type}${plan.reason ? ` (${plan.reason})` : ''} — ` +
+    `[feeder] ${plan.type}${plan.reason ? ` (${plan.reason})` : ""} — ` +
       `${items.length} queued, ${remaining ?? items.length} unplayed`,
   );
 
@@ -489,21 +556,33 @@ async function runFeedTick(remaining, upcoming = []) {
 
   try {
     switch (plan.type) {
-      case 'topics':
-        return { ok: true, action: 'topics', ...(await collectTopics()) };
+      case "topics":
+        return { ok: true, action: "topics", ...(await collectTopics()) };
 
-      case 'search':
-        return { ok: true, action: 'search', ...(await collectTopic(plan.topic)) };
+      case "search":
+        return {
+          ok: true,
+          action: "search",
+          ...(await collectTopic(plan.topic)),
+        };
 
-      case 'replies':
-        return { ok: true, action: 'replies', ...(await collectRepliesFor(pending.id)) };
+      case "replies":
+        return {
+          ok: true,
+          action: "replies",
+          ...(await collectRepliesFor(pending.id)),
+        };
 
-      case 'timeline':
+      case "timeline":
       default:
-        return { ok: true, action: 'timeline', ...(await collectAll({ urgent: plan.reason })) };
+        return {
+          ok: true,
+          action: "timeline",
+          ...(await collectAll({ urgent: plan.reason })),
+        };
     }
   } catch (error) {
-    console.warn('[feeder] tick failed:', error.message);
+    console.warn("[feeder] tick failed:", error.message);
     return { ok: false, action: plan.type, reason: error.message };
   } finally {
     feedInFlight = false;
@@ -515,28 +594,30 @@ const URGENT_BELOW = 5;
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   switch (message?.type) {
-    case 'PING':
+    case "PING":
       sendResponse({ ok: true });
       return false;
 
-    case 'PLAYER_READY':
-      feedState.markWatching(sender.tab?.id ?? null, true).then(() => sendResponse({ ok: true }));
+    case "PLAYER_READY":
+      feedState
+        .markWatching(sender.tab?.id ?? null, true)
+        .then(() => sendResponse({ ok: true }));
       return true;
 
-    case 'PLAYER_VISIBILITY':
+    case "PLAYER_VISIBILITY":
       feedState
         .markWatching(sender.tab?.id ?? null, Boolean(message.visible))
         .then(() => sendResponse({ ok: true }));
       return true;
 
-    case 'PLAYER_CLOSED':
+    case "PLAYER_CLOSED":
       feedState.markClosed(sender.tab?.id ?? null).then(async (wasPlayer) => {
         if (wasPlayer) await closeOwnTabs();
         sendResponse({ ok: true });
       });
       return true;
 
-    case 'FEED_TICK':
+    case "FEED_TICK":
       // The tick is the heartbeat: it refreshes presence before planning, so
       // a worker that was killed and restarted knows within one tick that
       // somebody is still watching, instead of refusing to collect for good.
@@ -547,14 +628,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         .then(sendResponse);
       return true;
 
-    case 'REQUEST_REPLIES':
-      collectRepliesFor(message.id).then((result) => sendResponse({ ok: true, ...result }));
+    case "REQUEST_REPLIES":
+      collectRepliesFor(message.id).then((result) =>
+        sendResponse({ ok: true, ...result }),
+      );
       return true;
 
-    case 'REQUEST_MORE_CONTENT': {
+    case "REQUEST_MORE_CONTENT": {
       // Async reply: returning true keeps the channel open.
       const urgent = (message.remaining ?? 0) < URGENT_BELOW;
-      collectAll({ urgent }).then((result) => sendResponse({ ok: true, ...result }));
+      collectAll({ urgent }).then((result) =>
+        sendResponse({ ok: true, ...result }),
+      );
       return true;
     }
 
