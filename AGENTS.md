@@ -93,7 +93,14 @@ so a finding is almost always a real mistake. Fix it rather than disabling the r
 
 ## The card layout
 
-Content in the middle, replies in a rail either side. Three rules it is easy to break:
+The post keeps the middle — media, title, body, author and badge — and up to six replies ring it,
+three a side. Rules it is easy to break:
+
+- **The best replies go level with the post.** `rankReplies()` sorts by value, then
+  `arrangeAround()` places rank 1 and 2 at eye level, 3 and 4 above, 5 and 6 below. An empty slot
+  stays in the DOM as a gap: that is what holds the others at their height.
+- **No score is not a score of zero.** A platform that gave no numbers sorts last, keeping the
+  page's own order among its peers — that order is the platform's idea of relevance.
 
 - **`title` is a heading, `text` is the body.** Only the body is justified — a short headline
   stretched across a column looks broken. Reddit fills `title`; X has none and fills `text`.

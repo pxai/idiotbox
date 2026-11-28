@@ -10,7 +10,8 @@
  */
 import { dwellFor, needsRefill, progressRatio, stepIndex } from '../core/playback.js';
 import { primaryMediaType, usableReplies } from '../core/schema.js';
-import { DEFAULT_LAYOUT, LAYOUT_KEY, activeRails, resolveLayout, splitReplies } from '../core/layout.js';
+import { DEFAULT_LAYOUT, LAYOUT_KEY, arrangeReplies, resolveLayout } from '../core/layout.js';
+import { formatCount, rankReplies } from '../core/replies.js';
 import { createQueueManager, QUEUE_KEY } from '../core/queue-manager.js';
 import { chromeStorage } from '../storage.js';
 import { MOCK_QUEUE } from './mock-queue.js';
@@ -75,13 +76,35 @@ function formatWhen(publishedAt) {
   return date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
-/** One reply card for a rail. */
+/** One reply card. */
 function buildReply(reply) {
   const node = el('div', 'reply');
+
+  const head = el('div', 'reply-head');
   const who = reply.author?.handle || reply.author?.name;
-  if (who) node.append(el('div', 'reply-author', who));
+  if (who) head.append(el('span', 'reply-author', who));
+
+  // Say why this one earned its place on screen.
+  const likes = reply.metrics?.likes ?? reply.score;
+  if (Number.isFinite(likes) && likes > 0) {
+    head.append(el('span', 'reply-likes', `♥ ${formatCount(likes)}`));
+  }
+  node.append(head);
+
   node.append(el('p', 'reply-text', reply.text));
   return node;
+}
+
+/** Fill a rail, keeping empty ring slots as gaps so the rest stay in place. */
+function fillRail(rail, slots, around) {
+  for (const slot of slots) {
+    if (slot) {
+      rail.append(buildReply(slot));
+    } else if (around) {
+      rail.append(el('div', 'reply-gap'));
+    }
+  }
+  return slots.filter(Boolean).length;
 }
 
 /**
@@ -94,11 +117,12 @@ function buildCard(item) {
   const fragment = document.createDocumentFragment();
   let video = null;
 
-  const rails = activeRails(state.layout);
-  const { left, right } = splitReplies(usableReplies(item), state.layout);
+  // Most valued first, then placed: rank 1 and 2 land level with the post.
+  const ranked = rankReplies(usableReplies(item));
+  const { left, right, around } = arrangeReplies(ranked, state.layout);
 
-  const leftRail = el('aside', 'rail rail-left');
-  for (const reply of left) leftRail.append(buildReply(reply));
+  const leftRail = el('aside', `rail rail-left${around ? ' is-around' : ''}`);
+  const leftCount = fillRail(leftRail, left, around);
   fragment.append(leftRail);
 
   const content = el('div', `content${state.layout.justifyBody ? ' justify-body' : ''}`);
@@ -153,8 +177,8 @@ function buildCard(item) {
 
   fragment.append(content);
 
-  const rightRail = el('aside', 'rail rail-right');
-  for (const reply of right) rightRail.append(buildReply(reply));
+  const rightRail = el('aside', `rail rail-right${around ? ' is-around' : ''}`);
+  const rightCount = fillRail(rightRail, right, around);
   fragment.append(rightRail);
 
   return {
@@ -163,8 +187,8 @@ function buildCard(item) {
     video,
     // A rail with nothing in it collapses, so a card without replies is not
     // squeezed into the middle third of the screen for no reason.
-    showLeft: rails.left && left.length > 0,
-    showRight: rails.right && right.length > 0,
+    showLeft: leftCount > 0,
+    showRight: rightCount > 0,
   };
 }
 
