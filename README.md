@@ -49,6 +49,11 @@ Brand icons come from [Simple Icons](https://simpleicons.org) (CC0 1.0) and are 
 `src/player/brand-icons.js` by `npm run build:icons`. They are bundled, not fetched — the
 extension makes no network request of its own.
 
+The app logo lives in `icons/app-logo.svg` and is the source for both the module the pages draw
+(`npm run build:logo`, so the artwork takes the colour of the page it is on) and the toolbar
+PNGs (`node scripts/build-app-icons.js`, which needs ImageMagick and is not part of the build —
+the PNGs are committed).
+
 Working on the player UI without an extension context? `player.html?mock=1` plays a hardcoded mock
 queue, so it runs from any local static server; add `&empty=1` to see the empty state and its
 network picker, or `&replies=around|both|left|right|off` to try the layouts.

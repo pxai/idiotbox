@@ -1,3 +1,4 @@
+import { appLogo } from '../player/app-logo.js';
 import { DEFAULT_SOURCES } from '../core/sources.js';
 
 const statusEl = document.getElementById('status');
@@ -30,3 +31,7 @@ document.getElementById('launch').addEventListener('click', async () => {
 });
 
 render();
+
+// The logo is one SVG file generated into a module, so it takes the colour
+// of whatever page draws it.
+document.getElementById('logo')?.append(appLogo(''));

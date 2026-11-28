@@ -116,6 +116,21 @@ three a side. Rules it is easy to break:
 `src/core/layout.js` owns the configuration and validates it, falling back to defaults on junk —
 a broken stored value must never blank the screen.
 
+## The logo
+
+`icons/app-logo.svg` is the source. Two things are generated from it and committed:
+
+- `src/player/app-logo.js` (`npm run build:logo`) — the artwork as a module, so the popup and
+  the player both draw it in **their own** colour. An `<img>` could not: it cannot inherit
+  `currentColor`, and the logo would be stuck one shade on a page that is not.
+- `icons/icon-*.png` (`node scripts/build-app-icons.js`) — Chrome's toolbar icon is raster
+  only, and the bare logo turns to mush at 16px, so the icons reverse it out of a solid tile.
+  That script needs ImageMagick and is deliberately **not** part of `npm run build`: CI does
+  not have it and does not need it.
+
+A test asserts the module still matches the SVG, because the failure mode otherwise is silent —
+edit the SVG, forget to regenerate, and the pages keep showing the old art.
+
 ## Keeping the channel fed
 
 A queue filled only when it runs dry repeats itself; one filled without limits is a scraper.

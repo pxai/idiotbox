@@ -16,6 +16,7 @@ import { createQueueManager, QUEUE_KEY } from '../core/queue-manager.js';
 import { chromeStorage } from '../storage.js';
 import { MOCK_QUEUE } from './mock-queue.js';
 import { BRAND_ICONS } from './brand-icons.js';
+import { appLogo } from './app-logo.js';
 import { NETWORKS } from './networks.js';
 
 const HUD_IDLE_MS = 3_000;
@@ -34,6 +35,14 @@ const PARAMS = new URLSearchParams(location.search);
 const USE_MOCK = PARAMS.has('mock');
 /** `?empty` forces the empty state, which is otherwise awkward to reach on purpose. */
 const FORCE_EMPTY = PARAMS.has('empty');
+/**
+ * Whether we are actually running inside the extension.
+ *
+ * The dev flags exist so this page can be opened from a plain file server
+ * while working on it, and that page has no `chrome.*` at all. Checking once
+ * here is what lets the layout be worked on without loading the extension.
+ */
+const IN_EXTENSION = typeof chrome !== 'undefined' && Boolean(chrome.runtime?.id);
 /** `?replies=left|right|off|both` overrides the stored layout, for development. */
 const REPLIES_OVERRIDE = PARAMS.get('replies');
 
@@ -393,7 +402,7 @@ function mergeIntoQueue(items) {
  * re-rendering it would restart its dwell timer mid-card.
  */
 function prefetchReplies(fromIndex) {
-  if (USE_MOCK || FORCE_EMPTY) return;
+  if (USE_MOCK || FORCE_EMPTY || !IN_EXTENSION) return;
 
   for (let step = 1; step <= REPLY_PREFETCH_AHEAD; step += 1) {
     const item = queue[fromIndex + step];
@@ -422,7 +431,7 @@ function refreshPosition() {
 
 /** Ask the background worker to go and collect. One request at a time. */
 async function requestMore() {
-  if (USE_MOCK || state.refillPending) return;
+  if (USE_MOCK || !IN_EXTENSION || state.refillPending) return;
   state.refillPending = true;
   try {
     const remaining = Math.max(0, queue.length - (state.index + 1));
@@ -444,6 +453,9 @@ async function requestMore() {
  * without a collector are shown but marked, rather than quietly missing.
  */
 function renderNetworks() {
+  const logo = document.getElementById('empty-logo');
+  if (logo && !logo.children.length) logo.append(appLogo(''));
+
   const list = document.getElementById('networks');
   if (!list || list.children.length) return;
 
@@ -519,7 +531,7 @@ function showEmptyIfIdle(reply) {
  * anyway, and there is no point waking it to be told so.
  */
 function startFeeding() {
-  if (USE_MOCK || FORCE_EMPTY || state.feedTimer) return;
+  if (USE_MOCK || FORCE_EMPTY || !IN_EXTENSION || state.feedTimer) return;
 
   const tick = () => {
     if (document.hidden) return;
@@ -542,7 +554,7 @@ function startFeeding() {
 
 /** Let the worker know whether anybody is actually watching. */
 function reportPresence() {
-  if (USE_MOCK) return;
+  if (USE_MOCK || !IN_EXTENSION) return;
   chrome.runtime.sendMessage({ type: 'PLAYER_READY' }).catch(() => {});
 
   document.addEventListener('visibilitychange', () => {
@@ -578,10 +590,11 @@ async function main() {
   reportPresence();
   await loadLayout();
 
-  const initial = FORCE_EMPTY ? [] : USE_MOCK ? MOCK_QUEUE : await queueManager.all();
+  const stored = IN_EXTENSION ? await queueManager.all() : [];
+  const initial = FORCE_EMPTY ? [] : USE_MOCK ? MOCK_QUEUE : stored;
   mergeIntoQueue(initial);
 
-  if (!USE_MOCK) {
+  if (!USE_MOCK && IN_EXTENSION) {
     // The worker writes straight to storage, so new items show up here
     // without the player having to poll.
     chrome.storage.onChanged.addListener((changes, area) => {
