@@ -9,7 +9,11 @@
  *   - **pacing**: a floor between actions and a ceiling per minute, which is
  *     what keeps this a polite visitor rather than a scraper;
  *   - **priority**: what is most worth doing right now, given how much is
- *     left to play and how stale the trends are.
+ *     left to play and how stale the topic list is.
+ *
+ * A "topic" is whatever gives a platform breadth beyond its own timeline: a
+ * trend on X, a subreddit on Reddit. The policy only rotates them, so it
+ * neither knows nor cares which it is holding.
  *
  * It decides; the service worker does. Nothing here touches chrome.* or the
  * network, so the pacing rules are testable without a browser.
@@ -27,8 +31,8 @@ export const DEFAULT_FEED_POLICY = {
    * idles long before either ceiling matters.
    */
   maxPerHour: 60,
-  /** Re-read trends after this long. */
-  trendsTtlMs: 15 * 60_000,
+  /** Re-read the topic list after this long. */
+  topicsTtlMs: 15 * 60_000,
   /** Below this many unplayed items, content beats everything else. */
   urgentRemaining: 4,
   /** Stop fetching content once the queue holds this much. */
@@ -38,7 +42,7 @@ export const DEFAULT_FEED_POLICY = {
 };
 
 /** Actions the worker knows how to carry out. */
-export const FEED_ACTIONS = ['trends', 'search', 'timeline', 'replies'];
+export const FEED_ACTIONS = ['topics', 'search', 'timeline', 'replies'];
 
 const recentCount = (history, now, windowMs) =>
   (history ?? []).filter((entry) => now - entry.at < windowMs).length;
@@ -58,12 +62,12 @@ const lastOfType = (history, type) =>
  * @param {boolean} state.inFlight        one action at a time
  * @param {number} state.remaining        unplayed items left
  * @param {number} state.queueSize
- * @param {{names: string[], fetchedAt: number}} [state.trends]
- * @param {number} [state.trendCursor]    where the rotation got to
+ * @param {{items: unknown[], fetchedAt: number}} [state.topics]
+ * @param {number} [state.topicCursor]    where the rotation got to
  * @param {boolean} [state.needsReplies]  an upcoming card has none yet
  * @param {Array<{type: string, at: number}>} [state.history]
  * @param {object} [policy]
- * @returns {{type: string, trend?: string, nextCursor?: number, reason?: string}|null}
+ * @returns {{type: string, topic?: unknown, nextCursor?: number, reason?: string}|null}
  */
 export function planNextAction(state, policy = DEFAULT_FEED_POLICY) {
   const {
@@ -72,8 +76,8 @@ export function planNextAction(state, policy = DEFAULT_FEED_POLICY) {
     inFlight = false,
     remaining = 0,
     queueSize = 0,
-    trends = null,
-    trendCursor = 0,
+    topics = null,
+    topicCursor = 0,
     needsReplies = false,
     history = [],
   } = state ?? {};
@@ -89,16 +93,16 @@ export function planNextAction(state, policy = DEFAULT_FEED_POLICY) {
   if (queueSize >= rules.maxQueue) return needsReplies ? { type: 'replies' } : null;
 
   // --- priority ---------------------------------------------------------
-  const trendNames = trends?.names ?? [];
-  const trendsStale = !trends?.fetchedAt || now - trends.fetchedAt > rules.trendsTtlMs;
+  const topicList = topics?.items ?? [];
+  const topicsStale = !topics?.fetchedAt || now - topics.fetchedAt > rules.topicsTtlMs;
   const hungry = remaining <= rules.urgentRemaining;
   const wantsContent = queueSize < rules.targetQueue;
 
-  const nextTrend = () => {
-    const cursor = trendNames.length ? trendCursor % trendNames.length : 0;
+  const nextTopic = () => {
+    const cursor = topicList.length ? topicCursor % topicList.length : 0;
     return {
       type: 'search',
-      trend: trendNames[cursor],
+      topic: topicList[cursor],
       nextCursor: cursor + 1,
     };
   };
@@ -108,23 +112,23 @@ export function planNextAction(state, policy = DEFAULT_FEED_POLICY) {
   if (hungry) {
     const timelineAge = now - lastOfType(history, 'timeline');
     if (timelineAge > rules.minGapMs * 2) return { type: 'timeline', reason: 'running dry' };
-    if (trendNames.length) return { ...nextTrend(), reason: 'running dry' };
+    if (topicList.length) return { ...nextTopic(), reason: 'running dry' };
     return { type: 'timeline', reason: 'running dry' };
   }
 
-  // Trends are what stop the channel circling one timeline, so refresh them
-  // before spending actions on more searches.
-  if (trendsStale) return { type: 'trends' };
+  // Topics are what stop the channel circling one timeline, so refresh the
+  // list before spending actions on searching a stale one.
+  if (topicsStale) return { type: 'topics' };
 
   // Replies matter for cards we are about to show, and the queue is healthy.
   if (needsReplies) return { type: 'replies' };
 
   if (wantsContent) {
-    // Alternate: a trend search for breadth, the timeline for the accounts
-    // this person actually follows.
+    // Alternate: a topic search for breadth, the timeline for the accounts
+    // and subreddits this person actually follows.
     const searchAge = now - lastOfType(history, 'search');
     const timelineAge = now - lastOfType(history, 'timeline');
-    if (trendNames.length && searchAge >= timelineAge) return nextTrend();
+    if (topicList.length && searchAge >= timelineAge) return nextTopic();
     return { type: 'timeline' };
   }
 

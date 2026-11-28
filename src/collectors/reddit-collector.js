@@ -11,6 +11,33 @@ import { makeItem } from '../core/schema.js';
 export const REDDIT_URL_PATTERNS = ['https://www.reddit.com/*', 'https://reddit.com/*'];
 
 /**
+ * Reddit has no trends page. Subreddits are the equivalent — a fixed list we
+ * already know, costing no page load to "discover". These are the defaults;
+ * the settings page will let people choose their own.
+ */
+export const DEFAULT_SUBREDDITS = [
+  'popular',
+  'todayilearned',
+  'science',
+  'videos',
+  'pics',
+  'askreddit',
+];
+
+/**
+ * Where to collect a subreddit's best posts.
+ *
+ * `/top/?t=day` rather than the subreddit's default sort, for the same reason
+ * X searches ask for Top: the channel wants what people engaged with, and a
+ * post with engagement is a post with replies worth showing.
+ */
+export function subredditUrl(name) {
+  const clean = typeof name === 'string' ? name.trim().replace(/^\/?r\//i, '') : '';
+  if (!clean || !/^[a-z0-9_]+$/i.test(clean)) return null;
+  return `https://www.reddit.com/r/${clean}/top/?t=day`;
+}
+
+/**
  * Injected.
  *
  * Note the name is inherited from the contract: what it really answers is
@@ -54,6 +81,47 @@ function extractVisibleItems() {
   return posts;
 }
 
+/**
+ * Injected, on a post page: the post's own body text.
+ *
+ * A listing shows a headline; the self-text only exists on the post page.
+ * We are already here for the comments, so we may as well bring it back.
+ */
+function extractBody() {
+  const post = document.querySelector('shreddit-post');
+  const body = post?.querySelector('[slot="text-body"]');
+  return body ? body.innerText : '';
+}
+
+/**
+ * Injected, on a post page: top-level comments.
+ *
+ * `shreddit-comment` carries author, score and depth as attributes, which is
+ * the same gift `shreddit-post` is. Only depth 0 is taken: a reply to a reply
+ * reads as a non-sequitur without the comment it answers.
+ */
+function extractReplies() {
+  const replies = [];
+
+  for (const comment of document.querySelectorAll('shreddit-comment[depth="0"]')) {
+    try {
+      if (comment.hasAttribute('is-ad')) continue;
+
+      const body = comment.querySelector('[slot="comment"]');
+
+      replies.push({
+        author: comment.getAttribute('author'),
+        score: comment.getAttribute('score'),
+        text: body ? body.innerText : '',
+      });
+    } catch {
+      // One odd comment must not cost us the thread.
+    }
+  }
+
+  return replies;
+}
+
 const IMAGE_EXTENSIONS = /\.(jpe?g|png|webp|gif)(\?|$)/i;
 
 /** Absolute url from Reddit's relative permalinks. */
@@ -90,7 +158,8 @@ export function normalizeRedditPost(raw, now = Date.now()) {
   }
 
   // Reddit gives a real headline, so it goes in `title` and the player renders
-  // it as one. Self-text is not collected yet — see TASKS.md.
+  // it as one. The body only exists on the post page, so it arrives later,
+  // with the comments.
   const title = (raw.title ?? '').trim();
   if (!title && !media.length) return null;
 
@@ -105,12 +174,39 @@ export function normalizeRedditPost(raw, now = Date.now()) {
       avatarUrl: null,
     },
     title,
-    text: '',
+    text: (raw.body ?? '').trim(),
     media,
     publishedAt: raw.createdAt ?? null,
     originalUrl: permalink,
     collectedAt: now,
   });
+}
+
+/**
+ * A scraped comment → the reply shape the player ranks.
+ *
+ * Reddit's score is a net of up and down votes, so it can be negative. That
+ * is worth keeping rather than clamping: a heavily downvoted comment should
+ * sort below a silent one, and `rankReplies` puts nulls last for exactly the
+ * case where we know nothing.
+ */
+export function normalizeRedditReply(raw) {
+  const text = (raw?.text ?? '').trim();
+  if (!text) return null;
+
+  const parsed = Number.parseInt(raw?.score, 10);
+  const score = Number.isFinite(parsed) ? parsed : null;
+
+  return {
+    author: {
+      name: raw.author ? `u/${raw.author}` : '',
+      handle: raw.author ? `u/${raw.author}` : '',
+      avatarUrl: null,
+    },
+    text,
+    metrics: { likes: score, reposts: null, replies: null },
+    score,
+  };
 }
 
 export class RedditCollector extends BaseCollector {
@@ -119,11 +215,23 @@ export class RedditCollector extends BaseCollector {
       platform: 'reddit',
       urlPatterns: REDDIT_URL_PATTERNS,
       openUrl: 'https://www.reddit.com/',
-      page: { isLoggedIn, extractVisibleItems },
+      page: { isLoggedIn, extractVisibleItems, extractReplies, extractBody },
     });
   }
 
   normalize(raw, now = Date.now()) {
     return normalizeRedditPost(raw, now);
+  }
+
+  normalizeReply(raw) {
+    return normalizeRedditReply(raw);
+  }
+
+  staticTopics() {
+    return DEFAULT_SUBREDDITS;
+  }
+
+  topicUrl(topic) {
+    return subredditUrl(topic);
   }
 }

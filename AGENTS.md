@@ -125,9 +125,15 @@ Both failures are avoided in the same place: `src/core/feeder.js` decides *what*
 - **The ceilings are a backstop, not a target.** In normal running the queue reaches
   `targetQueue` and the feeder idles. If you find yourself raising `maxPerMinute` to make
   something work, the something is wrong.
-- **Breadth comes from trends**, rotated. The home timeline is one finite page; a channel fed
-  only from it circles back to the same posts.
-- **Searching a trend asks for Top, not Latest.** The point is what people engaged with.
+- **Breadth comes from topics**, rotated. The home timeline is one finite page; a channel fed
+  only from it circles back to the same posts. A topic is whatever gives a platform breadth —
+  a trend on X, a subreddit on Reddit — and the policy only rotates them, so it neither knows
+  nor cares which it is holding. Some cost a page load to discover, some are already known.
+- **A topic asks for Top, not Latest.** The point is what people engaged with — which is also
+  what makes the reply ranking worth having, since those are the posts with replies worth
+  showing.
+- **While you are on a post page, take everything.** Replies and self-text come back from one
+  visit, because a second page load for the same post is a page load we did not need.
 
 ## Writing collectors
 

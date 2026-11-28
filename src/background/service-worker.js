@@ -275,10 +275,17 @@ async function collectRepliesFor(itemId) {
     collector.bindTo(tabId);
     const replies = await collector.extractReplies(MAX_REPLIES);
 
-    // Record the attempt either way, so a post with no replies is not
-    // fetched again on every pass.
-    await queue.updateItem(item.id, { replies, repliesFetchedAt: Date.now() });
-    return { attached: replies.length };
+    // We are on the post page anyway, so pick up the body while we are here:
+    // Reddit shows only a headline in a listing, and the self-text lives
+    // here. Never overwrite text we already have.
+    const patch = { replies, repliesFetchedAt: Date.now() };
+    if (!item.text) {
+      const body = await collector.extractBody();
+      if (body) patch.text = body;
+    }
+
+    await queue.updateItem(item.id, patch);
+    return { attached: replies.length, body: Boolean(patch.text) };
   } catch (error) {
     console.warn(`[${item.platform}] replies failed for ${item.id}:`, error.message);
     await queue.updateItem(item.id, { repliesFetchedAt: Date.now() });
@@ -295,38 +302,71 @@ async function collectRepliesFor(itemId) {
  * and then repeats. The player ticks; `planNextAction` decides whether
  * anything is due and what; this carries out at most one action per tick.
  *
- * Breadth comes from trends: the home timeline is one finite page, so a
- * channel fed only from it circles. Searching a trend's Top posts brings in
- * things worth watching that the timeline never had.
+ * Breadth comes from topics — a trend on X, a subreddit on Reddit. A home
+ * timeline is one finite page, so a channel fed only from it circles. Reading
+ * a topic's Top posts brings in things worth watching that it never had.
  */
-const TRENDS_KEY = 'trends';
-const TRENDS_PLATFORM = 'x';
+const TOPICS_KEY = 'topics';
 
 let feedHistory = [];
-let trendCursor = 0;
+let topicCursor = 0;
 let feedInFlight = false;
 
-/** Navigate our own tab and read the trend list. */
-async function collectTrends() {
-  const collector = collectors[TRENDS_PLATFORM]?.();
-  if (!collector?.supportsTrends) return { reason: 'trends unsupported' };
+/**
+ * Gather the topic list for every platform that offers one.
+ *
+ * X publishes a trends page, which costs a page load to read. Reddit has no
+ * such thing — its equivalent is a list of subreddits we already know, which
+ * costs nothing. Both end up in one rotation, so no platform monopolises the
+ * channel.
+ */
+async function collectTopics() {
+  const topics = [];
+  let loaded = 0;
 
-  const tabId = await workTab(collector.trendsUrl);
-  await new Promise((resolve) => setTimeout(resolve, randomDelay()));
-  if (!playerIsWatching()) return { reason: 'player not watching' };
+  for (const [platform, make] of Object.entries(collectors)) {
+    const collector = make();
+    if (!collector?.supportsTopics) continue;
 
-  collector.bindTo(tabId);
-  const names = await collector.extractTrends();
-  await chromeStorage.set(TRENDS_KEY, { names, fetchedAt: Date.now() });
+    try {
+      if (collector.topicsUrl) {
+        const tabId = await workTab(collector.topicsUrl);
+        await new Promise((resolve) => setTimeout(resolve, randomDelay()));
+        if (!playerIsWatching()) break;
+        collector.bindTo(tabId);
+        loaded += 1;
+      }
 
-  return { trends: names.length };
+      for (const query of await collector.extractTopics()) {
+        topics.push({ platform, query });
+      }
+    } catch (error) {
+      console.warn(`[${platform}] topics failed:`, error.message);
+    }
+  }
+
+  await chromeStorage.set(TOPICS_KEY, { items: interleaveTopics(topics), fetchedAt: Date.now() });
+  return { topics: topics.length, loaded };
 }
 
-/** Search one trend's Top posts and queue what is new. */
-async function collectTrend(trend) {
-  const collector = collectors[TRENDS_PLATFORM]?.();
-  const url = collector?.searchUrl?.(trend);
-  if (!url) return { added: 0, reason: 'no search url' };
+/**
+ * Round-robin the topics by platform, so rotating through the list alternates
+ * between them rather than playing all of X and then all of Reddit.
+ */
+function interleaveTopics(topics) {
+  const byPlatform = new Map();
+  for (const topic of topics) {
+    if (!byPlatform.has(topic.platform)) byPlatform.set(topic.platform, []);
+    byPlatform.get(topic.platform).push(topic);
+  }
+  return interleave([...byPlatform.values()]);
+}
+
+/** Collect one topic: a trend's Top posts, or a subreddit's. */
+async function collectTopic(topic) {
+  const collector = collectors[topic?.platform]?.();
+  const url = collector?.topicUrl?.(topic.query);
+  if (!url) return { added: 0, reason: 'no topic url' };
 
   const tabId = await workTab(url);
   await new Promise((resolve) => setTimeout(resolve, randomDelay()));
@@ -338,7 +378,7 @@ async function collectTrend(trend) {
   const { added } = await queue.append(fresh);
   await dedup.markSeen(fresh);
 
-  return { added, trend };
+  return { added, topic: `${topic.platform}/${topic.query}` };
 }
 
 /** The next queued card, within reach of the player, that has no replies yet. */
@@ -368,8 +408,8 @@ async function runFeedTick(remaining) {
     inFlight: feedInFlight || replyInFlight,
     remaining: remaining ?? items.length,
     queueSize: items.length,
-    trends: await chromeStorage.get(TRENDS_KEY, null),
-    trendCursor,
+    topics: await chromeStorage.get(TOPICS_KEY, null),
+    topicCursor,
     needsReplies: Boolean(pending),
     history: feedHistory,
   });
@@ -381,12 +421,12 @@ async function runFeedTick(remaining) {
 
   try {
     switch (plan.type) {
-      case 'trends':
-        return { ok: true, action: 'trends', ...(await collectTrends()) };
+      case 'topics':
+        return { ok: true, action: 'topics', ...(await collectTopics()) };
 
       case 'search':
-        trendCursor = plan.nextCursor ?? trendCursor + 1;
-        return { ok: true, action: 'search', ...(await collectTrend(plan.trend)) };
+        topicCursor = plan.nextCursor ?? topicCursor + 1;
+        return { ok: true, action: 'search', ...(await collectTopic(plan.topic)) };
 
       case 'replies':
         return { ok: true, action: 'replies', ...(await collectRepliesFor(pending.id)) };

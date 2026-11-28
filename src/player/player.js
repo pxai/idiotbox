@@ -85,7 +85,14 @@ function formatWhen(publishedAt) {
 }
 
 /** One reply card. */
-function buildReply(reply) {
+/**
+ * What the number on a reply means, per platform. A heart over Reddit's
+ * upvotes would be a small lie, and these are the only two words the player
+ * needs to know about any platform.
+ */
+const METRIC_GLYPH = { x: '\u2665', reddit: '\u25B2' };
+
+function buildReply(reply, platform) {
   const node = el('div', 'reply');
 
   const head = el('div', 'reply-head');
@@ -95,7 +102,8 @@ function buildReply(reply) {
   // Say why this one earned its place on screen.
   const likes = reply.metrics?.likes ?? reply.score;
   if (Number.isFinite(likes) && likes > 0) {
-    head.append(el('span', 'reply-likes', `♥ ${formatCount(likes)}`));
+    const glyph = METRIC_GLYPH[platform] ?? METRIC_GLYPH.x;
+    head.append(el('span', 'reply-likes', `${glyph} ${formatCount(likes)}`));
   }
   node.append(head);
 
@@ -104,10 +112,10 @@ function buildReply(reply) {
 }
 
 /** Fill a rail, keeping empty ring slots as gaps so the rest stay in place. */
-function fillRail(rail, slots, around) {
+function fillRail(rail, slots, around, platform) {
   for (const slot of slots) {
     if (slot) {
-      rail.append(buildReply(slot));
+      rail.append(buildReply(slot, platform));
     } else if (around) {
       rail.append(el('div', 'reply-gap'));
     }
@@ -130,7 +138,7 @@ function buildCard(item) {
   const { left, right, around } = arrangeReplies(ranked, state.layout);
 
   const leftRail = el('aside', `rail rail-left${around ? ' is-around' : ''}`);
-  const leftCount = fillRail(leftRail, left, around);
+  const leftCount = fillRail(leftRail, left, around, item.platform);
   fragment.append(leftRail);
 
   const content = el('div', `content${state.layout.justifyBody ? ' justify-body' : ''}`);
@@ -186,7 +194,7 @@ function buildCard(item) {
   fragment.append(content);
 
   const rightRail = el('aside', `rail rail-right${around ? ' is-around' : ''}`);
-  const rightCount = fillRail(rightRail, right, around);
+  const rightCount = fillRail(rightRail, right, around, item.platform);
   fragment.append(rightRail);
 
   return {

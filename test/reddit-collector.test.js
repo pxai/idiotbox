@@ -4,8 +4,11 @@ import { readFileSync } from 'node:fs';
 import { isValidItem } from '../src/core/schema.js';
 import {
   absoluteUrl,
+  DEFAULT_SUBREDDITS,
   normalizeRedditPost,
+  normalizeRedditReply,
   RedditCollector,
+  subredditUrl,
 } from '../src/collectors/reddit-collector.js';
 
 /**
@@ -118,4 +121,84 @@ test('injected page functions are self-contained', () => {
   for (const fn of Object.values(collector.page)) {
     assert.equal(typeof new Function(`return (${fn.toString()})`)(), 'function');
   }
+});
+
+/* ---- comments ---------------------------------------------------------- */
+
+test('a comment becomes a reply the player can rank', () => {
+  const reply = normalizeRedditReply({ author: 'alice', score: '4821', text: ' Good point. ' });
+  assert.equal(reply.author.handle, 'u/alice');
+  assert.equal(reply.text, 'Good point.');
+  assert.equal(reply.score, 4821);
+  assert.equal(reply.metrics.likes, 4821);
+});
+
+test('a downvoted comment keeps its negative score', () => {
+  // Clamping to zero would sort it level with a comment nobody voted on,
+  // and those are not the same thing.
+  assert.equal(normalizeRedditReply({ author: 'bob', score: '-12', text: 'Nope' }).score, -12);
+});
+
+test('a comment with no score scores null, not zero', () => {
+  const reply = normalizeRedditReply({ author: 'c', score: null, text: 'Hello' });
+  assert.equal(reply.score, null);
+  assert.equal(reply.metrics.likes, null);
+});
+
+test('an empty comment is dropped', () => {
+  assert.equal(normalizeRedditReply({ author: 'd', score: '5', text: '   ' }), null);
+  assert.equal(normalizeRedditReply(null), null);
+});
+
+test('RedditCollector can read replies and a body', () => {
+  const collector = new RedditCollector();
+  assert.equal(collector.supportsReplies, true);
+  for (const name of ['extractReplies', 'extractBody']) {
+    // Injected functions are serialized, so they may not close over anything.
+    assert.equal(typeof new Function(`return (${collector.page[name].toString()})`)(), 'function');
+  }
+});
+
+/* ---- self-text --------------------------------------------------------- */
+
+test('a body scraped from the post page lands in text', () => {
+  const item = normalizeRedditPost({
+    id: 't3_abc',
+    title: 'A headline',
+    permalink: '/r/x/comments/abc/',
+    body: '  The self-text.  ',
+  });
+  assert.equal(item.title, 'A headline');
+  assert.equal(item.text, 'The self-text.');
+});
+
+test('a listing with no body still queues on its headline', () => {
+  const item = normalizeRedditPost({ id: 't3_abc', title: 'A headline', permalink: '/r/x/c/' });
+  assert.equal(item.text, '');
+});
+
+/* ---- subreddits as topics ---------------------------------------------- */
+
+test('RedditCollector offers topics without loading a page', () => {
+  // There is no trends page to read: the list is already known.
+  const collector = new RedditCollector();
+  assert.equal(collector.supportsTopics, true);
+  assert.equal(collector.topicsUrl, null);
+  assert.deepEqual(collector.staticTopics(), DEFAULT_SUBREDDITS);
+});
+
+test('a subreddit url asks for the day top, as X asks for Top', () => {
+  assert.equal(subredditUrl('popular'), 'https://www.reddit.com/r/popular/top/?t=day');
+  assert.equal(subredditUrl('/r/Science'), 'https://www.reddit.com/r/Science/top/?t=day');
+});
+
+test('a subreddit name that is not one has no url', () => {
+  assert.equal(subredditUrl('bad name'), null);
+  assert.equal(subredditUrl('../etc'), null);
+  assert.equal(subredditUrl(''), null);
+  assert.equal(subredditUrl(null), null);
+});
+
+test('every default subreddit resolves to a url', () => {
+  for (const name of DEFAULT_SUBREDDITS) assert.ok(subredditUrl(name), name);
 });
