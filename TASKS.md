@@ -138,6 +138,10 @@ with a 307 to the login wall.
       instead of today's single `not logged in to <platform>` string
 - [ ] Empty-state copy per reason: "X requires signing in" reads differently from "Reddit
       returned nothing", and the current text implies the user did something wrong
+- [x] Empty state shows the supported networks as buttons that open each feed, so signing in is
+      one click away; platforms without a collector are shown dimmed and marked "soon"
+- [x] Brand artwork from Simple Icons (CC0), generated into `src/player/brand-icons.js` by
+      `npm run build:icons` — bundled, so the page still makes no network request
 
 ### X
 
@@ -174,9 +178,30 @@ with a 307 to the login wall.
 - [ ] Normal window, both signed in: unchanged from Milestone 5
 - [ ] Reddit signed out, X signed in: a mixed playlist, with Reddit coming from `r/popular`
 
+## Milestone 7 — Settings page
+
+Everything tunable is a constant in a source file today. A settings page makes the channel
+yours without a rebuild, and gives the Milestone 6 work somewhere to put its choices.
+
+- [ ] `options_ui` in the manifest (`open_in_tab: false`), `src/options/options.html|css|js`,
+      and a link to it from the popup
+- [ ] `src/core/settings.js` — defaults, validation and merge, pure and unit-tested, read through
+      the same injected-storage pattern as the queue. One definition, like `sources.js`
+- [ ] Playback: dwell time for text and for images, maximum video length, crossfade duration,
+      Ken Burns on/off, start muted on/off
+- [ ] Sources: per-platform on/off (moved from the popup, which keeps the quick toggles),
+      per-source weighting in the interleave, and the subreddit list from Milestone 6
+- [ ] Collection: queue cap, seen-window size, refill threshold, cooldowns — each with a floor
+      the UI enforces, because these are the values that decide whether Idiotbox is a polite
+      visitor to a site or not
+- [ ] Data: show what is stored (queue size, seen ids), "clear seen history" and "clear queue"
+- [ ] The player reads settings live (`chrome.storage.onChanged`), so a change applies to the
+      next card rather than needing a reload
+- [ ] Every setting falls back to its default when storage holds junk — tested
+- [ ] **Verify by hand:** change each setting and watch the running channel respond
+
 ## Backlog (not MVP)
 
-- [ ] Settings page: dwell times, max video length, per-source weighting
 - [ ] Instagram collector (re-add `https://www.instagram.com/*` to `host_permissions` with it)
 - [ ] Real icons (`icons/` currently holds generated placeholders)
 - [ ] Remember playback position across player reloads

@@ -182,15 +182,108 @@ body.show-hud { cursor: default; }
   display: grid;
   place-content: center;
   align-content: center;
+  justify-items: center;
   text-align: center;
-  gap: 0.6em;
+  gap: clamp(2rem, 6vh, 4.5rem);
   padding: 4vmin;
   background: var(--bg);
 }
 
 #empty[hidden] { display: none; }
+
+.empty-top { display: grid; gap: 0.6em; max-width: 40ch; }
 .empty-title { font-size: clamp(22px, 2.2vw, 40px); margin: 0; }
-.empty-hint { color: var(--muted); font-size: var(--meta-size); margin: 0; }
+.empty-hint { color: var(--muted); font-size: var(--meta-size); margin: 0; line-height: 1.4; }
+
+/* ---- network picker --------------------------------------------------- */
+
+.networks-label {
+  margin: 0 0 1.4em;
+  color: var(--muted);
+  font-size: calc(var(--meta-size) * 0.8);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.networks {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: clamp(1rem, 3vw, 2.5rem);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.network {
+  display: grid;
+  justify-items: center;
+  gap: 0.7em;
+}
+
+.network button {
+  display: grid;
+  place-items: center;
+  width: clamp(56px, 5vw, 84px);
+  height: clamp(56px, 5vw, 84px);
+  padding: 0;
+  border: 0;
+  border-radius: 22%;
+  background: #171717;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    transform 180ms cubic-bezier(0.2, 0.8, 0.3, 1),
+    background-color 180ms ease,
+    color 180ms ease;
+}
+
+.network svg {
+  width: 52%;
+  height: 52%;
+  fill: currentColor;
+}
+
+/* The hover growth the 10-foot UI needs: big, obvious, and on the brand colour. */
+.network button:hover,
+.network button:focus-visible {
+  transform: scale(1.22);
+  background: #222;
+  color: var(--brand, var(--fg));
+  outline: none;
+}
+
+.network button:focus-visible { box-shadow: 0 0 0 3px var(--brand, var(--fg)); }
+.network button:active { transform: scale(1.1); }
+
+.network-name {
+  font-size: calc(var(--meta-size) * 0.8);
+  color: var(--muted);
+}
+
+/* Platforms with no collector yet: visibly not an option, but still named. */
+.network.is-soon button {
+  cursor: default;
+  opacity: 0.38;
+}
+
+.network.is-soon button:hover {
+  transform: none;
+  background: #171717;
+  color: var(--muted);
+}
+
+.network.is-soon .network-name::after {
+  content: " · soon";
+  color: #525252;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .network button { transition: background-color 180ms ease, color 180ms ease; }
+  .network button:hover,
+  .network button:focus-visible,
+  .network button:active { transform: none; }
+}
 
 /* ---- HUD + progress --------------------------------------------------- */
 

@@ -13,11 +13,16 @@ import { primaryMediaType } from '../core/schema.js';
 import { createQueueManager, QUEUE_KEY } from '../core/queue-manager.js';
 import { chromeStorage } from '../storage.js';
 import { MOCK_QUEUE } from './mock-queue.js';
+import { BRAND_ICONS } from './brand-icons.js';
+import { NETWORKS } from './networks.js';
 
 const HUD_IDLE_MS = 3_000;
 /** While the queue is empty, keep asking at this interval. */
 const EMPTY_RETRY_MS = 30_000;
-const USE_MOCK = new URLSearchParams(location.search).has('mock');
+const PARAMS = new URLSearchParams(location.search);
+const USE_MOCK = PARAMS.has('mock');
+/** `?empty` forces the empty state, which is otherwise awkward to reach on purpose. */
+const FORCE_EMPTY = PARAMS.has('empty');
 
 const stage = document.getElementById('stage');
 const layers = [...stage.querySelectorAll('.layer')];
@@ -307,6 +312,51 @@ async function requestMore() {
   }
 }
 
+/* ---- network picker --------------------------------------------------- */
+
+/**
+ * The empty state doubles as the way in: each supported network is a button
+ * that opens its feed, so signing in is one click from here. Platforms
+ * without a collector are shown but marked, rather than quietly missing.
+ */
+function renderNetworks() {
+  const list = document.getElementById('networks');
+  if (!list || list.children.length) return;
+
+  for (const network of NETWORKS) {
+    const icon = BRAND_ICONS[network.platform];
+    if (!icon) continue;
+
+    const item = el('li', `network${network.collector ? '' : ' is-soon'}`);
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.style.setProperty('--brand', network.brandColor ?? icon.hex);
+    button.title = network.collector
+      ? `Open ${icon.title} to sign in`
+      : `${icon.title} is not supported yet`;
+    button.setAttribute('aria-label', button.title);
+    button.disabled = !network.collector;
+
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', icon.path);
+    svg.append(path);
+    button.append(svg);
+
+    if (network.collector) {
+      button.addEventListener('click', () => {
+        window.open(network.url, '_blank', 'noopener');
+      });
+    }
+
+    item.append(button, el('span', 'network-name', icon.title));
+    list.append(item);
+  }
+}
+
 const EMPTY_HINTS = {
   'not logged in to x': 'Open x.com in another tab and sign in, then leave it open.',
   'no sources enabled': 'No sources are turned on. Open the Idiotbox popup and enable one.',
@@ -316,6 +366,7 @@ const EMPTY_HINTS = {
 function showEmptyIfIdle(reply) {
   if (queue.length) return;
 
+  renderNetworks();
   emptyEl.hidden = false;
   const reason = reply?.reasons?.[0];
   if (reason) {
@@ -324,7 +375,7 @@ function showEmptyIfIdle(reply) {
   }
 
   // Keep trying: the user may sign in, or open a feed, while this sits here.
-  if (!USE_MOCK && !state.emptyRetry) {
+  if (!USE_MOCK && !FORCE_EMPTY && !state.emptyRetry) {
     state.emptyRetry = setInterval(() => {
       if (queue.length) {
         clearInterval(state.emptyRetry);
@@ -358,7 +409,7 @@ async function main() {
   mutedFlag.hidden = !state.muted;
   reportPresence();
 
-  const initial = USE_MOCK ? MOCK_QUEUE : await queueManager.all();
+  const initial = FORCE_EMPTY ? [] : USE_MOCK ? MOCK_QUEUE : await queueManager.all();
   mergeIntoQueue(initial);
 
   if (!USE_MOCK) {
@@ -381,7 +432,7 @@ async function main() {
 
   if (!queue.length) {
     showEmptyIfIdle();
-    requestMore();
+    if (!FORCE_EMPTY) requestMore();
     return;
   }
 
