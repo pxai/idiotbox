@@ -159,15 +159,15 @@ async function collectFrom(platform, { urgent = false } = {}) {
     }
 
     const seen = await collector.extractVisibleItems();
-    let fresh = await dedup.filterNew(seen);
 
-    // Scroll when the visible feed gave nothing new, or when the player is
-    // nearly dry and needs more than what happens to be on screen.
-    if (!fresh.length || urgent) {
-      // The slow path: skip it if the player stopped watching meanwhile.
-      if (!playerIsWatching()) return { items: fresh, reason: 'player not watching' };
-      fresh = await dedup.filterNew([...seen, ...(await collector.scrollAndLoadMore())]);
-    }
+    // What is on screen is three or four posts — X renders about a screenful
+    // and recycles the nodes behind it. A visit that stops there is a page
+    // load spent on a handful of cards, which is how the channel ended up
+    // showing the same three posts. Scroll and keep every pass.
+    if (!playerIsWatching()) return { items: await dedup.filterNew(seen), reason: 'player left' };
+
+    const scrolled = await collector.scrollAndLoadMore(urgent ? SCROLL_PASSES_URGENT : SCROLL_PASSES);
+    const fresh = await dedup.filterNew([...seen, ...scrolled]);
 
     return { items: fresh };
   } catch (error) {
@@ -212,6 +212,14 @@ async function collectAll({ urgent = false } = {}) {
 const REPLY_COOLDOWN_MS = 10_000;
 const WORK_TAB_KEY = '__work';
 const MAX_REPLIES = 8;
+/** Scroll passes per visit: enough to be worth the page load. */
+const SCROLL_PASSES = 3;
+const SCROLL_PASSES_URGENT = 5;
+/**
+ * How many times to try for replies before accepting there are none.
+ * A post page that never rendered its thread is not a post without replies.
+ */
+const MAX_REPLY_ATTEMPTS = 3;
 
 let lastReplyRun = 0;
 let replyInFlight = false;
@@ -273,23 +281,37 @@ async function collectRepliesFor(itemId) {
     if (!playerIsWatching()) return { attached: 0, reason: 'player not watching' };
 
     collector.bindTo(tabId);
-    const replies = await collector.extractReplies(MAX_REPLIES);
+
+    // Wait for the thread, rather than guessing at a delay. Reading an empty
+    // page and recording "no replies" is how a post ends up permanently
+    // without them.
+    const ready = await collector.waitUntilReady();
+    const replies = ready ? await collector.extractReplies(MAX_REPLIES) : [];
+    const attempts = (item.replyAttempts ?? 0) + 1;
 
     // We are on the post page anyway, so pick up the body while we are here:
     // Reddit shows only a headline in a listing, and the self-text lives
     // here. Never overwrite text we already have.
-    const patch = { replies, repliesFetchedAt: Date.now() };
-    if (!item.text) {
+    const patch = { replies, replyAttempts: attempts };
+    if (ready && !item.text) {
       const body = await collector.extractBody();
       if (body) patch.text = body;
     }
 
+    // Only call it settled when the page actually rendered — or when we have
+    // tried often enough that something else is wrong.
+    const settled = ready || attempts >= MAX_REPLY_ATTEMPTS;
+    if (settled) patch.repliesFetchedAt = Date.now();
+
     await queue.updateItem(item.id, patch);
-    return { attached: replies.length, body: Boolean(patch.text) };
+    return { attached: replies.length, body: Boolean(patch.text), retry: !settled };
   } catch (error) {
     console.warn(`[${item.platform}] replies failed for ${item.id}:`, error.message);
-    await queue.updateItem(item.id, { repliesFetchedAt: Date.now() });
-    return { attached: 0, reason: error.message };
+    const attempts = (item.replyAttempts ?? 0) + 1;
+    const patch = { replyAttempts: attempts };
+    if (attempts >= MAX_REPLY_ATTEMPTS) patch.repliesFetchedAt = Date.now();
+    await queue.updateItem(item.id, patch);
+    return { attached: 0, reason: error.message, retry: attempts < MAX_REPLY_ATTEMPTS };
   } finally {
     replyInFlight = false;
   }
@@ -388,6 +410,7 @@ async function nextItemNeedingReplies() {
     (item) =>
       !item.repliesFetchedAt &&
       !item.replies?.length &&
+      (item.replyAttempts ?? 0) < MAX_REPLY_ATTEMPTS &&
       collectors[item.platform]?.()?.supportsReplies,
   );
 }

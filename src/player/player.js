@@ -402,10 +402,17 @@ function prefetchReplies(fromIndex) {
     if (item.repliesFetchedAt || item.replies?.length) continue;
 
     state.repliesRequested.add(item.id);
-    chrome.runtime.sendMessage({ type: 'REQUEST_REPLIES', id: item.id }).catch(() => {
-      // Worker asleep or busy; it will be asked again for the next card.
-      state.repliesRequested.delete(item.id);
-    });
+    chrome.runtime.sendMessage({ type: 'REQUEST_REPLIES', id: item.id }).then(
+      (reply) => {
+        // The page may simply not have rendered yet — let it be asked again
+        // rather than leaving the card permanently bare.
+        if (reply?.retry) state.repliesRequested.delete(item.id);
+      },
+      () => {
+        // Worker asleep or busy; it will be asked again for the next card.
+        state.repliesRequested.delete(item.id);
+      },
+    );
   }
 }
 

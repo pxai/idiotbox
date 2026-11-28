@@ -4,9 +4,11 @@ import { makeItem } from '../src/core/schema.js';
 import {
   DEFAULT_TIMING,
   dwellFor,
-  stepIndex,
-  progressRatio,
   needsRefill,
+  progressRatio,
+  readingTimeMs,
+  stepIndex,
+  wordCount,
 } from '../src/core/playback.js';
 
 const item = (media) =>
@@ -33,8 +35,12 @@ test('video cards wait for the ended event, with a cap', () => {
 });
 
 test('timing can be overridden', () => {
-  const dwell = dwellFor(item([]), { ...DEFAULT_TIMING, text: 1234 });
-  assert.equal(dwell.durationMs, 1234);
+  // `text` is now the floor for a card with barely any words on it, not a
+  // fixed duration: how long a text card holds the stage depends on how much
+  // there is to read.
+  const instant = { ...DEFAULT_TIMING, text: 1234, settleMs: 0, wordsPerMinute: 100_000 };
+  assert.equal(dwellFor({ text: 'Hi.' }, instant).durationMs, 1234);
+  assert.equal(dwellFor(item([]), { ...DEFAULT_TIMING, textCap: 2000 }).durationMs, 2000);
 });
 
 test('stepIndex wraps both ways', () => {
@@ -65,4 +71,59 @@ test('needsRefill fires below the threshold', () => {
   assert.equal(needsRefill(9), true);
   assert.equal(needsRefill(10), false);
   assert.equal(needsRefill(4, 5), true);
+});
+
+/* ---- reading time ------------------------------------------------------ */
+
+const words = (n) => ({ text: 'word '.repeat(n).trim() });
+
+test('a longer post gets longer on screen', () => {
+  // The bug this fixes: every text card held the stage for the same 8s, so a
+  // one-line post dragged and a long one left before you had finished.
+  const short = dwellFor(words(5)).durationMs;
+  const medium = dwellFor(words(40)).durationMs;
+  const long = dwellFor(words(120)).durationMs;
+  assert.ok(short < medium, `${short} < ${medium}`);
+  assert.ok(medium < long, `${medium} < ${long}`);
+});
+
+test('a short phrase still gets a readable floor', () => {
+  assert.equal(dwellFor({ text: 'Ship it.' }).durationMs, DEFAULT_TIMING.text);
+  assert.equal(dwellFor({ text: '' , media: [] }).durationMs, DEFAULT_TIMING.text);
+});
+
+test('one very long post cannot stall the channel', () => {
+  assert.equal(dwellFor(words(5000)).durationMs, DEFAULT_TIMING.textCap);
+});
+
+test('the title counts as reading, because it is read too', () => {
+  const withTitle = dwellFor({ title: 'word '.repeat(40), text: 'word '.repeat(40) }).durationMs;
+  const without = dwellFor({ text: 'word '.repeat(40) }).durationMs;
+  assert.ok(withTitle > without);
+});
+
+test('a captioned image gets the longer of looking and reading', () => {
+  const item = (text) => ({ text, media: [{ type: 'image', url: 'https://x/i.jpg' }] });
+  // A bare picture keeps its base time...
+  assert.equal(dwellFor(item('')).durationMs, DEFAULT_TIMING.image);
+  // ...and a wordy one gets long enough to read.
+  assert.ok(dwellFor(item('word '.repeat(100))).durationMs > DEFAULT_TIMING.image);
+});
+
+test('video still waits for the end, whatever the caption says', () => {
+  const item = { text: 'word '.repeat(200), media: [{ type: 'video', url: 'https://x/v.mp4' }] };
+  assert.deepEqual(dwellFor(item), { waitForEnd: true, durationMs: null, capMs: DEFAULT_TIMING.videoCap });
+});
+
+test('reading speed is configurable', () => {
+  const slow = readingTimeMs(words(100), { wordsPerMinute: 80 });
+  const fast = readingTimeMs(words(100), { wordsPerMinute: 320 });
+  assert.ok(slow > fast);
+});
+
+test('wordCount handles the junk cases', () => {
+  assert.equal(wordCount('  two  words  '), 2);
+  assert.equal(wordCount(''), 0);
+  assert.equal(wordCount(null), 0);
+  assert.equal(wordCount(undefined), 0);
 });
