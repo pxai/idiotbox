@@ -122,6 +122,25 @@ three a side. Rules it is easy to break:
 `src/core/layout.js` owns the configuration and validates it, falling back to defaults on junk —
 a broken stored value must never blank the screen.
 
+## Keeping the channel fed
+
+The whole product is that it never repeats. Two rules carry that, and both
+have been broken in ways that looked fine in a mock:
+
+- **"Enough" means unplayed, never queued.** The queue only grows — played
+  cards stay in it — so any budget measured against its total size stops
+  collection for good once it has ever been reached, and the channel loops.
+  `remaining` is the count of cards the player has not shown.
+- **Replies must never outrank content.** A reply is one page load for one
+  card; a content action brings back a dozen. Replies sat above content in
+  the priority list, and since there is nearly always a card without
+  replies, almost every action went on replies. Simulated over an hour that
+  is 49 of 60 actions and a channel empty for 36 minutes of it.
+
+`node --test test/service-worker.test.js` boots the real worker against a
+fake `chrome`, which is the only place these show up. Simulate an hour
+before believing a pacing change.
+
 ## Colour
 
 One accent, defined once per page as `--accent`: GitHub's button green, `#238636`.

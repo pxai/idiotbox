@@ -5,9 +5,11 @@ import {
   DEFAULT_TIMING,
   dwellFor,
   needsRefill,
+  nextUnplayedIndex,
   progressRatio,
   readingTimeMs,
   stepIndex,
+  unplayedCount,
   wordCount,
 } from '../src/core/playback.js';
 
@@ -126,4 +128,35 @@ test('wordCount handles the junk cases', () => {
   assert.equal(wordCount(''), 0);
   assert.equal(wordCount(null), 0);
   assert.equal(wordCount(undefined), 0);
+});
+
+/* ---- not showing the same card twice ----------------------------------- */
+
+const q = (...ids) => ids.map((id) => ({ id }));
+
+test('forward means the next card you have not seen', () => {
+  assert.equal(nextUnplayedIndex(q('a', 'b', 'c'), 0, new Set(['a'])), 1);
+});
+
+test('cards already shown are skipped, not shown again', () => {
+  // The channel wraps, so without this it walks back over what it has just
+  // played while fresh posts sit further down the queue.
+  assert.equal(nextUnplayedIndex(q('a', 'b', 'c', 'd'), 0, new Set(['a', 'b', 'c'])), 3);
+});
+
+test('a card missed behind the playhead is still found', () => {
+  assert.equal(nextUnplayedIndex(q('a', 'b', 'c'), 2, new Set(['b', 'c'])), 0);
+});
+
+test('nothing unplayed says so, rather than repeating silently', () => {
+  assert.equal(nextUnplayedIndex(q('a', 'b'), 0, new Set(['a', 'b'])), -1);
+  assert.equal(nextUnplayedIndex([], 0, new Set()), -1);
+  assert.equal(nextUnplayedIndex(undefined, 0, new Set()), -1);
+});
+
+test('unplayedCount is what the worker decides on', () => {
+  assert.equal(unplayedCount(q('a', 'b', 'c'), new Set(['a'])), 2);
+  assert.equal(unplayedCount(q('a'), new Set(['a'])), 0);
+  assert.equal(unplayedCount(q('a', 'b'), new Set()), 2);
+  assert.equal(unplayedCount(undefined, new Set()), 0);
 });

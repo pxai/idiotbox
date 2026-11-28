@@ -367,6 +367,30 @@ in `let`s.
 - [x] Fixed in passing: the media pane collapsed to nothing once it landed in an `auto` grid
       row. Its image is absolutely positioned, so it has no intrinsic height
 
+## Milestone 16 — It has to renew, and the replies have to arrive ✅
+
+- [x] **The channel stopped collecting after ~40 cards and looped for ever.**
+      "Have we got enough" was measured against the whole queue, which only
+      grows because played cards stay in it. It is now measured against what
+      the viewer has not seen
+- [x] The player reports unplayed honestly. `length - index` jumps back up
+      every time the channel wraps, so a looping player looked well fed
+- [x] Forward means the next card you have *not* seen (`nextUnplayedIndex`)
+- [x] **Replies were starving content.** They outranked it, and there is
+      nearly always a card without replies. Content now comes first while the
+      buffer is thin, and replies never take two actions running
+- [x] **Most cards never got replies at all.** `busy` and `cooling down` came
+      back without `retry`, and the player drops its marker only on a retry —
+      so any request that collided with the 10s floor marked that card as
+      asked for ever. Every temporary refusal now says retry
+- [x] Replies go to the cards the player says are coming up, not to whatever
+      sits at the front of the queue
+- [x] Toolbar icon: the tile reversed the logo out at 16px into four
+      alternating bands. 16 and 32 are now a plain silhouette, 48 and 128
+      keep the tile
+- [x] Simulated an hour of viewing: 298 cards played, never ran dry, 36 fresh
+      cards in hand at the worst point
+
 ## Backlog (not MVP)
 
 - [ ] Instagram collector (re-add `https://www.instagram.com/*` to `host_permissions` with it)

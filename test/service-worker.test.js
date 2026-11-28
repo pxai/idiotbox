@@ -270,3 +270,107 @@ test('a post page that never renders is retried, not written off', async () => {
   const updated = (world.storage.get('queue') ?? []).find((item) => item.id === first.id);
   assert.equal(updated.repliesFetchedAt, null, 'it must not be marked as settled');
 });
+
+/* ---- replies that never arrived ---------------------------------------- */
+
+test('a reply request refused as busy says to ask again', async () => {
+  // The player drops its in-flight marker only when told to retry, so a
+  // plain refusal meant that card was never asked about again. It asks for
+  // two cards on every advance against a ten second floor, so most requests
+  // collided — and most cards silently never got replies.
+  const world = fakeChrome({ page: pageWithPosts });
+  const send = await boot(world, 12);
+
+  await send({ type: 'PLAYER_READY' });
+  await send({ type: 'REQUEST_MORE_CONTENT', remaining: 0 });
+
+  const queued = world.storage.get('queue') ?? [];
+  const [first, second] = queued;
+
+  await send({ type: 'REQUEST_REPLIES', id: first.id });
+  // Straight away, inside the cooldown:
+  const refused = await send({ type: 'REQUEST_REPLIES', id: second.id });
+
+  assert.equal(refused.attached, 0);
+  assert.equal(refused.retry, true, `a temporary refusal must be retryable: ${JSON.stringify(refused)}`);
+});
+
+test('a card that truly has no replies is not retried for ever', async () => {
+  const world = fakeChrome({ page: { ...pageWithPosts, extractReplies: [] } });
+  const send = await boot(world, 13);
+
+  await send({ type: 'PLAYER_READY' });
+  await send({ type: 'REQUEST_MORE_CONTENT', remaining: 0 });
+  const [first] = world.storage.get('queue') ?? [];
+
+  const result = await send({ type: 'REQUEST_REPLIES', id: first.id });
+  assert.ok(!result.retry, JSON.stringify(result));
+  const updated = (world.storage.get('queue') ?? []).find((i) => i.id === first.id);
+  assert.ok(updated.repliesFetchedAt, 'a rendered page with no replies is settled');
+});
+
+test('replies go to the cards the player is about to show', async () => {
+  // Searching from the front of the queue spends the action on the oldest
+  // card — one the viewer saw ten minutes ago and will not see again soon.
+  const world = fakeChrome({
+    page: {
+      ...pageWithPosts,
+      extractReplies: [{ text: 'a reply', handle: '@a', name: 'A', metricsLabel: '3 likes' }],
+    },
+  });
+  const send = await boot(world, 14);
+  // Topics already current, so the tick is free to choose replies.
+  world.storage.set('topics', { items: [], fetchedAt: Date.now() });
+
+  await send({ type: 'PLAYER_READY' });
+  await send({ type: 'REQUEST_MORE_CONTENT', remaining: 0 });
+
+  const queued = world.storage.get('queue') ?? [];
+  const wanted = queued[queued.length - 1];
+
+  // Comfortable buffer, so the feeder is free to spend an action on replies.
+  await send({
+    type: 'FEED_TICK',
+    remaining: 30,
+    upcoming: [wanted.id],
+    visible: true,
+  });
+
+  const updated = (world.storage.get('queue') ?? []).find((i) => i.id === wanted.id);
+  assert.equal(updated.replies.length, 1, 'the upcoming card should be the one fetched');
+});
+
+/* ---- the channel has to renew ------------------------------------------ */
+
+test('a queue full of already-played cards still collects', async () => {
+  // The report: "I STILL SEE THE SAME TWEETS OVER AND OVER". Collection used
+  // to stop once the queue had ever held targetQueue items, and the queue
+  // only grows, so it stopped for good.
+  let screen = 0;
+  const world = fakeChrome({
+    page: {
+      ...pageWithPosts,
+      // Ids must look like real status ids: the collector drops anything
+      // whose permalink does not carry one.
+      extractVisibleItems: () => {
+        screen += 1;
+        const base = screen * 10;
+        return [rawPost(`${base + 1}`), rawPost(`${base + 2}`), rawPost(`${base + 3}`)];
+      },
+    },
+  });
+
+  const send = await boot(world, 15);
+  await send({ type: 'PLAYER_READY' });
+  await send({ type: 'REQUEST_MORE_CONTENT', remaining: 0 });
+
+  const before = (world.storage.get('queue') ?? []).length;
+  assert.ok(before > 6, `expected a real harvest, got ${before}`);
+
+  // The player has now watched everything: a big queue, nothing unplayed.
+  const result = await send({ type: 'FEED_TICK', remaining: 0, upcoming: [], visible: true });
+  assert.ok(result.action, `a played-out queue must collect again: ${JSON.stringify(result)}`);
+
+  const after = (world.storage.get('queue') ?? []).length;
+  assert.ok(after > before, `the queue should have grown: ${before} -> ${after}`);
+});

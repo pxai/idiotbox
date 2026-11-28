@@ -8,7 +8,14 @@
  * Timing rules live in src/core/playback.js (pure, unit-tested); this file
  * only does DOM, timers and input.
  */
-import { dwellFor, needsRefill, progressRatio, stepIndex } from '../core/playback.js';
+import {
+  dwellFor,
+  needsRefill,
+  nextUnplayedIndex,
+  progressRatio,
+  stepIndex,
+  unplayedCount,
+} from '../core/playback.js';
 import { primaryMediaType, usableReplies } from '../core/schema.js';
 import { DEFAULT_LAYOUT, arrangeReplies } from '../core/layout.js';
 import { DEFAULT_SETTINGS, SETTINGS_KEY, resolveSettings } from '../core/settings.js';
@@ -75,6 +82,8 @@ const state = {
   emptyRetry: null,
   layout: { ...DEFAULT_LAYOUT },
   settings: { ...DEFAULT_SETTINGS },
+  /** Ids already shown. What "unplayed" means, and the worker acts on it. */
+  played: new Set(),
   repliesRequested: new Set(),
   feedTimer: null,
 };
@@ -256,6 +265,8 @@ function show(index) {
   const item = queue[index];
   if (!item) return;
 
+  state.played.add(item.id);
+
   const next = (state.activeLayer + 1) % layers.length;
   const incoming = layers[next];
   const outgoing = layers[state.activeLayer];
@@ -299,7 +310,39 @@ function show(index) {
   prefetchReplies(index);
 }
 
+/**
+ * How many queued cards this player has never shown.
+ *
+ * Not `length - index`: the channel wraps, and on wrapping that sum jumps
+ * back up as though a pile of fresh posts had arrived. The worker decides
+ * whether to collect from this number, so getting it wrong means a channel
+ * that replays the same cards and sees no reason to fetch more.
+ */
+function unplayed() {
+  return unplayedCount(queue, state.played);
+}
+
+/** The ids coming up, so the worker fetches replies for cards you will see. */
+function upcomingIds(count = 4) {
+  const ids = [];
+  for (let step = 1; step <= count; step += 1) {
+    const item = queue[state.index + step];
+    if (!item) break;
+    ids.push(item.id);
+  }
+  return ids;
+}
+
+/**
+ * Forward means the next card you have not seen, if there is one.
+ * Going back is literal: it is how you re-read what just went past.
+ */
 function advance(step) {
+  if (step > 0) {
+    const fresh = nextUnplayedIndex(queue, state.index, state.played);
+    if (fresh >= 0) return show(fresh);
+  }
+
   const index = stepIndex(state.index, queue.length, step);
   if (index < 0) return;
   show(index);
@@ -442,9 +485,9 @@ function prefetchReplies(fromIndex) {
     state.repliesRequested.add(item.id);
     chrome.runtime.sendMessage({ type: 'REQUEST_REPLIES', id: item.id }).then(
       (reply) => {
-        // The page may simply not have rendered yet — let it be asked again
-        // rather than leaving the card permanently bare.
-        if (reply?.retry) state.repliesRequested.delete(item.id);
+        // Anything temporary — busy, cooling down, not rendered yet — must
+        // leave the card askable again, or it stays bare for good.
+        if (reply?.retry || !reply) state.repliesRequested.delete(item.id);
       },
       () => {
         // Worker asleep or busy; it will be asked again for the next card.
@@ -463,8 +506,10 @@ async function requestMore() {
   if (USE_MOCK || !IN_EXTENSION || state.refillPending) return;
   state.refillPending = true;
   try {
-    const remaining = Math.max(0, queue.length - (state.index + 1));
-    const reply = await chrome.runtime.sendMessage({ type: 'REQUEST_MORE_CONTENT', remaining });
+    const reply = await chrome.runtime.sendMessage({
+      type: 'REQUEST_MORE_CONTENT',
+      remaining: unplayed(),
+    });
     if (reply?.reasons?.length) console.info('[idiotbox] collector:', reply.reasons.join('; '));
     if (!reply?.added) showEmptyIfIdle(reply);
   } catch (error) {
@@ -564,19 +609,25 @@ function startFeeding() {
 
   const tick = () => {
     if (document.hidden) return;
-    const remaining = Math.max(0, queue.length - (state.index + 1));
     // `visible` rides along: the worker's presence is a heartbeat, and this
-    // is the heartbeat.
-    chrome.runtime.sendMessage({ type: 'FEED_TICK', remaining, visible: true }).then(
-      (reply) => {
-        if (reply?.action) {
-          console.info(`[idiotbox] fed: ${reply.action}`, reply.added ?? reply.trends ?? '');
-        }
-      },
-      () => {
-        /* worker asleep; the next tick wakes it */
-      },
-    );
+    // is the heartbeat. `upcoming` tells it which cards are worth replies.
+    chrome.runtime
+      .sendMessage({
+        type: 'FEED_TICK',
+        remaining: unplayed(),
+        upcoming: upcomingIds(),
+        visible: true,
+      })
+      .then(
+        (reply) => {
+          if (reply?.action) {
+            console.info(`[idiotbox] fed: ${reply.action}`, reply.added ?? reply.topics ?? '');
+          }
+        },
+        () => {
+          /* worker asleep; the next tick wakes it */
+        },
+      );
   };
 
   state.feedTimer = setInterval(tick, FEED_TICK_MS);
