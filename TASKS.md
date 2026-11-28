@@ -15,6 +15,8 @@ be a single commit. `[x]` = done and verified.
       `npm run build`, and `npm run verify` = lint + test + build
 - [x] Node pinned to 22 via `.nvmrc` (ESLint needs >= 20; Node 18 cannot print lint findings)
 - [x] CI workflow: `npm ci` → lint → test → build, uploading the unpacked and zipped extension
+- [x] Every PR can be test-driven: CI writes install instructions to the run summary and comments
+      the artifact download links on the PR; `.github/pull_request_template.md` carries the steps
 - [x] `AGENTS.md`, `CLAUDE.md`, `TASKS.md`, `README.md`
 - [ ] **Verify:** `npm run verify` green, then load `dist/idiotbox/` in Chrome and open the player
 
@@ -51,20 +53,27 @@ be a single commit. `[x]` = done and verified.
 - [x] **Verified** in Chrome against a local server: all 5 cards, both image orientations,
       auto-advance, video advancing on `ended` (~5 s, not the cap), wrap-around, no console errors
 
-## Milestone 3 — First collector (X)
+## Milestone 3 — First collector (X) ✅
 
-- [ ] `src/collectors/base-collector.js` — `extractVisibleItems()`, `scrollAndLoadMore()`,
-      `isLoggedIn()`; throw `NotImplemented` in the base
-- [ ] `src/collectors/x-collector.js` — parse `article[data-testid="tweet"]`:
-      `[data-testid="tweetText"]`, `[data-testid="tweetPhoto"] img`, `[data-testid="User-Name"]`,
-      `time[datetime]`, status permalink; per-post try/catch
-- [ ] `src/core/queue-manager.js` — FIFO over `chrome.storage.local`, `enqueue()`/`next()`/`size()`,
-      cap the stored queue + unit tests
-- [ ] Service worker: `REQUEST_MORE_CONTENT` → find an open x.com tab (or open one pinned+muted),
-      inject the collector via `chrome.scripting`, validate items, enqueue
-- [ ] Player reads from the real queue instead of the mock, and requests more below 10 items
-- [ ] Parse test against a trimmed saved tweet fragment in `test/fixtures/`
-- [ ] **Verify:** by hand, live tweets from a logged-in tab reach the player
+- [x] `src/collectors/base-collector.js` — the contract plus the injection plumbing: per-post
+      try/catch, validation, and the shared `pageScrollAndWait` with a randomized 1500–3000 ms delay
+- [x] `src/collectors/x-collector.js` — `article[data-testid="tweet"]`, `[data-testid="tweetText"]`,
+      `[data-testid="tweetPhoto"] img`, `[data-testid="User-Name"]`, `time[datetime]`, status
+      permalink; promoted posts skipped via `[data-testid="placementTracking"]`
+- [x] `normalizeXPost()` pure and tested: stable `x_<statusId>` ids, blob-video fallback to poster,
+      drops posts with no permalink or no content
+- [x] `src/core/queue-manager.js` — FIFO over an injected storage adapter, `all()`/`size()`/
+      `append()`/`clear()`, id dedup within the queue, capped at 200 + 10 unit tests
+- [x] `src/storage.js` — the single `chrome.storage.local` adapter, so core stays pure
+- [x] Service worker: `REQUEST_MORE_CONTENT` → reuse an open x.com tab or open one pinned+muted,
+      inject, validate, enqueue; 20 s per-platform cooldown; scrolls only when a first pass
+      added nothing
+- [x] Player reads the real queue, picks up `chrome.storage` changes live, and requests more
+      below 10 remaining; `?mock=1` still plays the mock queue for UI work
+- [x] Fixed a crash in `validateItem()` — `item.media.some?.()` threw when `media` was missing,
+      which is exactly the shape malformed scraped data arrives in
+- [ ] **Verify by hand:** load the built extension, open a logged-in x.com tab, launch the player,
+      confirm real tweets play and that promoted posts never appear
 
 ## Milestone 4 — Deduplication & auto-refill
 

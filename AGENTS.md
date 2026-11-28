@@ -34,11 +34,12 @@ Non-negotiable constraints:
 
 ```text
 manifest.json              MV3 manifest (version must match package.json)
-src/background/            service worker: tab polling, queue refills
-src/collectors/            one DOM reader per platform, all implementing BaseCollector
-src/core/                  schema, deduplicator, queue-manager — pure, no chrome.* access
+src/background/            service worker: finds tabs, injects collectors, fills the queue
+src/collectors/            one reader per platform, all extending BaseCollector
+src/core/                  schema, playback, queue-manager — pure, no chrome.* access
 src/player/                the fullscreen TV UI
 src/popup/                 launcher + source toggles
+src/storage.js             the ONLY module that touches chrome.storage.local
 scripts/                   check-manifest.js, build.js (plain node, no deps)
 eslint.config.js           flat config
 .nvmrc                     Node version
@@ -80,12 +81,30 @@ so a finding is almost always a real mistake. Fix it rather than disabling the r
 1. `npm run build`
 2. `chrome://extensions` → Developer mode → **Load unpacked** → `dist/idiotbox/`
 3. Click the toolbar icon → **Launch Idiotbox**.
-4. For collector work: open the platform in another tab, logged in, then watch the player and
+4. For player/UI work with no extension context: `player.html?mock=1` plays the mock queue, so it
+   runs from any local server.
+5. For collector work: open the platform in another tab, logged in, then watch the player and
    the service worker console (`chrome://extensions` → *service worker*).
 
 ## Writing collectors
 
-- Extend `BaseCollector`; implement `extractVisibleItems()`, `scrollAndLoadMore()`, `isLoggedIn()`.
+### The two halves, and why
+
+`chrome.scripting.executeScript({ func })` **serializes the function source** and runs it in the
+page. A serialized function cannot see its own module: no imports, no module-level constants, no
+helpers. Only globals. With no bundler, that split is unavoidable, so each collector has:
+
+- **`page.*` — injected, self-contained.** Reads the DOM, returns plain objects. Not unit-tested;
+  only the real site can tell you whether a selector is right, so verify it by hand.
+- **`normalize(raw)` — pure.** Maps one raw object to a MediaItem. *This is where logic goes*, and
+  it is where the tests go. Returning `null` drops the post.
+
+If you find yourself wanting a helper inside a `page.*` function, inline it. A free identifier
+there throws in the page, far from where you wrote it. `test/x-collector.test.js` has a test that
+rebuilds each injected function from source to catch exactly that.
+
+- Extend `BaseCollector`; supply `page.isLoggedIn`, `page.extractVisibleItems` and `normalize()`.
+  The base class does the injecting, the try/catch per post and the validation.
 - **Resilient selectors only:** `article`, `video`, `time`, `role=`, `data-testid=`, `aria-label=`.
   Never generated utility classes (`.css-1dbjc4n`) — they change weekly.
 - **Wrap each post's parse in try/catch** so one promoted/ad/malformed post cannot kill a batch.
@@ -93,7 +112,18 @@ so a finding is almost always a real mistake. Fix it rather than disabling the r
 - **Be gentle.** Randomized 1500–3000 ms delays between scrolls, and stop collecting when the
   player tab is closed or inactive. Never scrape in a loop.
 - Emit items through `makeItem()` from `src/core/schema.js` and validate before queueing.
+- Prefer dropping a post to queueing a broken one. X serves timeline video as `blob:` URLs that
+  are useless outside that page, so `normalizeXPost` falls back to the poster image — that kind of
+  compromise belongs in `normalize()`, with a test.
 - Keep IDs stable and platform-prefixed (`x_<statusId>`, `reddit_<fullname>`) — dedup depends on it.
+
+## Pull requests
+
+Every PR must let a reviewer **run** the extension, not just read the diff. CI does the work:
+the `build` workflow attaches `idiotbox-unpacked` and `idiotbox-zip` to every run and comments the
+download links on the PR. Keep `.github/pull_request_template.md`'s "Try this build" section in the
+body, and fill in what a reviewer should look at once it is loaded. If you change the build output,
+check that comment still points at something installable.
 
 ## Things not to do
 
