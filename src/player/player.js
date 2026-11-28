@@ -84,6 +84,8 @@ const state = {
   settings: { ...DEFAULT_SETTINGS },
   /** Ids already shown. What "unplayed" means, and the worker acts on it. */
   played: new Set(),
+  /** Played ids not yet reported to the worker, which drops them. */
+  playedUnreported: [],
   repliesRequested: new Set(),
   feedTimer: null,
 };
@@ -265,7 +267,12 @@ function show(index) {
   const item = queue[index];
   if (!item) return;
 
-  state.played.add(item.id);
+  if (!state.played.has(item.id)) {
+    state.played.add(item.id);
+    // The worker drops these from the stored queue, so reopening the player
+    // does not start the same backlog again from the top.
+    if (!USE_MOCK) state.playedUnreported.push(item.id);
+  }
 
   const next = (state.activeLayer + 1) % layers.length;
   const incoming = layers[next];
@@ -320,6 +327,19 @@ function show(index) {
  */
 function unplayed() {
   return unplayedCount(queue, state.played);
+}
+
+/**
+ * Hand over the ids watched since the last tick.
+ *
+ * Cleared optimistically: a tick lost to a sleeping worker costs one repeat
+ * of one card, where holding them until an acknowledgement would mean
+ * keeping a growing list that the next worker restart loses anyway.
+ */
+function reportPlayed() {
+  const ids = state.playedUnreported;
+  state.playedUnreported = [];
+  return ids;
 }
 
 /** The ids coming up, so the worker fetches replies for cards you will see. */
@@ -616,6 +636,7 @@ function startFeeding() {
         type: 'FEED_TICK',
         remaining: unplayed(),
         upcoming: upcomingIds(),
+        played: reportPlayed(),
         visible: true,
       })
       .then(

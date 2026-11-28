@@ -26,9 +26,15 @@ export function trendSearchUrl(trend) {
 /**
  * Trend labels as scraped, cleaned up.
  *
- * The cell text arrives as several lines — a category, the name, a post
- * count — and only the name is a search term. Anything that is plainly a
- * count or a category is dropped.
+ * The cell text arrives as several lines and only one of them is a search
+ * term. Read live off the trending page, a cell looks like:
+ *
+ *     ["1", "·", "Sports · Trending", "Alavés", "Trending with Madrid"]
+ *
+ * The rank comes first, which is why this has to drop it: taking the first
+ * surviving line meant the channel searched X for "1", "2", "3" and so on,
+ * and trends — the whole mechanism for finding posts beyond one timeline —
+ * brought back nothing worth playing.
  */
 export function cleanTrendName(lines) {
   const candidates = (lines ?? [])
@@ -36,6 +42,10 @@ export function cleanTrendName(lines) {
     .filter(Boolean)
     // "4,215 posts" / "182K posts"
     .filter((line) => !/^\d[\d.,]*\s*[KMB]?\s+(posts?|tweets?)$/i.test(line))
+    // The position in the list: "1", "2", "3".
+    .filter((line) => !/^\d+$/.test(line))
+    // The separator between rank and category, on its own line.
+    .filter((line) => !/^[·•|\-–—]+$/.test(line))
     // "Trending in Technology", "Sports · Trending", "Trending with ..."
     .filter((line) => !/trending/i.test(line))
     .filter((line) => !/^live$/i.test(line))

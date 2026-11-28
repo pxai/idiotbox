@@ -177,3 +177,20 @@ test('XCollector offers topics by reading a published page', () => {
   assert.equal(collector.topicUrl('WebAssembly'), 'https://x.com/search?q=WebAssembly&f=top');
   assert.equal(typeof new Function(`return (${collector.page.extractTopics.toString()})`)(), 'function');
 });
+
+/* ---- trend cells as they really arrive --------------------------------- */
+
+test('a trend cell starts with its rank, which is not the search term', () => {
+  // Copied off the live trending page. Taking the first surviving line gave
+  // "1", so the channel searched X for rank numbers and trends — the whole
+  // mechanism for finding posts beyond one timeline — brought back nothing.
+  assert.equal(cleanTrendName(['1', '·', 'Sports · Trending', 'Alavés', 'Trending with Madrid']), 'Alavés');
+  assert.equal(cleanTrendName(['2', '·', 'Sports · Trending', 'Vinicius']), 'Vinicius');
+  assert.equal(cleanTrendName(['3', '·', 'Trending in Spain', '#GHVIP28N']), '#GHVIP28N');
+});
+
+test('a number that is part of the trend is kept', () => {
+  // Only a bare rank is dropped, not a trend that happens to contain digits.
+  assert.equal(cleanTrendName(['7', '·', 'Trending', '2026 World Cup']), '2026 World Cup');
+  assert.equal(cleanTrendName(['12', '·', 'Music · Trending', 'F1']), 'F1');
+});

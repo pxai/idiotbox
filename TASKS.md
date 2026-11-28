@@ -391,6 +391,21 @@ in `let`s.
 - [x] Simulated an hour of viewing: 298 cards played, never ran dry, 36 fresh
       cards in hand at the worst point
 
+## Milestone 17 — Verified against the live pages ✅
+
+- [x] **Trends were rank numbers.** A live trend cell starts with its
+      position, so `cleanTrendName` returned "1", "2", "3" and every trend
+      search was a search for a number. Trends are how the channel finds
+      anything beyond one timeline, so this alone kept it circling
+- [x] Fixtures for this are copied from the live trending page
+- [x] **Played cards are dropped from the queue.** Reopening the player
+      replayed the stored backlog from the top, because what it had shown
+      lived only in a variable — and the worker saw a full queue and idled
+- [x] Verified live, in the browser, against x.com: timeline scroll harvests
+      19 distinct posts in 3 passes; a trend search gives 13; a post page
+      yields 20 replies with handles, avatars and like counts. The reply
+      selectors were never wrong — the retry latch was
+
 ## Backlog (not MVP)
 
 - [ ] Instagram collector (re-add `https://www.instagram.com/*` to `host_permissions` with it)

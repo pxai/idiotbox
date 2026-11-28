@@ -374,3 +374,31 @@ test('a queue full of already-played cards still collects', async () => {
   const after = (world.storage.get('queue') ?? []).length;
   assert.ok(after > before, `the queue should have grown: ${before} -> ${after}`);
 });
+
+test('cards the viewer watched are dropped, so reopening does not replay them', async () => {
+  // The player cannot remember across a reload what it has shown. If the
+  // queue keeps played cards, every reopen starts the same backlog again —
+  // and the worker, seeing a big queue of "unplayed" cards, sits idle.
+  const world = fakeChrome({ page: pageWithPosts });
+  const send = await boot(world, 16);
+
+  await send({ type: 'PLAYER_READY' });
+  await send({ type: 'REQUEST_MORE_CONTENT', remaining: 0 });
+
+  const queued = world.storage.get('queue') ?? [];
+  assert.ok(queued.length >= 3, `expected a harvest, got ${queued.length}`);
+  const watched = queued.slice(0, 3).map((item) => item.id);
+
+  await send({
+    type: 'FEED_TICK',
+    remaining: queued.length - watched.length,
+    upcoming: [],
+    played: watched,
+    visible: true,
+  });
+
+  const left = (world.storage.get('queue') ?? []).map((item) => item.id);
+  for (const id of watched) {
+    assert.ok(!left.includes(id), `${id} should have been dropped from the queue`);
+  }
+});
