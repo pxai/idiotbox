@@ -11,8 +11,15 @@ const state = (over = {}) => ({
   inFlight: false,
   remaining: 20,
   queueSize: 20,
-  trends: { names: ['Trend A', 'Trend B', 'Trend C'], fetchedAt: NOW - 60_000 },
-  trendCursor: 0,
+  topics: {
+    items: [
+      { platform: 'x', query: 'Trend A' },
+      { platform: 'x', query: 'Trend B' },
+      { platform: 'reddit', query: 'popular' },
+    ],
+    fetchedAt: NOW - 60_000,
+  },
+  topicCursor: 0,
   needsReplies: false,
   history: [],
   ...over,
@@ -68,25 +75,25 @@ test('a full queue still allows replies, which add nothing to it', () => {
 /* ---- priority ---------------------------------------------------------- */
 
 test('running dry beats everything else', () => {
-  const plan = planNextAction(state({ remaining: 1, needsReplies: true, trends: null }));
+  const plan = planNextAction(state({ remaining: 1, needsReplies: true, topics: null }));
   assert.equal(plan.type, 'timeline');
   assert.equal(plan.reason, 'running dry');
 });
 
-test('running dry falls back to a trend when the timeline was just read', () => {
+test('running dry falls back to a topic when the timeline was just read', () => {
   const history = [{ type: 'timeline', at: NOW - DEFAULT_FEED_POLICY.minGapMs - 1 }];
   const plan = planNextAction(state({ remaining: 0, history }));
   assert.equal(plan.type, 'search');
-  assert.equal(plan.trend, 'Trend A');
+  assert.equal(plan.topic.query, 'Trend A');
 });
 
-test('stale trends are refreshed before more searching', () => {
-  const trends = { names: ['Old'], fetchedAt: NOW - DEFAULT_FEED_POLICY.trendsTtlMs - 1 };
-  assert.equal(planNextAction(state({ trends })).type, 'trends');
+test('a stale topic list is refreshed before more searching', () => {
+  const topics = { items: ['Old'], fetchedAt: NOW - DEFAULT_FEED_POLICY.topicsTtlMs - 1 };
+  assert.equal(planNextAction(state({ topics })).type, 'topics');
 });
 
-test('missing trends are fetched', () => {
-  assert.equal(planNextAction(state({ trends: null })).type, 'trends');
+test('a missing topic list is fetched', () => {
+  assert.equal(planNextAction(state({ topics: null })).type, 'topics');
 });
 
 test('replies come after content but before idling', () => {
@@ -94,7 +101,7 @@ test('replies come after content but before idling', () => {
   assert.equal(plan.type, 'replies');
 });
 
-test('a healthy queue with current trends and no reply gaps does nothing', () => {
+test('a healthy queue with current topics and no reply gaps does nothing', () => {
   // Idling is the correct answer, not a hole in the logic.
   const plan = planNextAction(state({ queueSize: DEFAULT_FEED_POLICY.targetQueue }));
   assert.equal(plan, null);
@@ -102,18 +109,28 @@ test('a healthy queue with current trends and no reply gaps does nothing', () =>
 
 /* ---- trend rotation ---------------------------------------------------- */
 
-test('searches rotate through the trends', () => {
+test('searches rotate through the topics', () => {
   const first = planNextAction(state({ queueSize: 10 }));
-  assert.equal(first.trend, 'Trend A');
+  assert.equal(first.topic.query, 'Trend A');
   assert.equal(first.nextCursor, 1);
 
-  const second = planNextAction(state({ queueSize: 10, trendCursor: first.nextCursor }));
-  assert.equal(second.trend, 'Trend B');
+  const second = planNextAction(state({ queueSize: 10, topicCursor: first.nextCursor }));
+  assert.equal(second.topic.query, 'Trend B');
+});
+
+test('the rotation crosses platforms, so one does not monopolise the channel', () => {
+  const plan = planNextAction(state({ queueSize: 10, topicCursor: 2 }));
+  assert.equal(plan.topic.platform, 'reddit');
 });
 
 test('the rotation wraps rather than running off the end', () => {
-  const plan = planNextAction(state({ queueSize: 10, trendCursor: 7 }));
-  assert.equal(plan.trend, 'Trend B');
+  const plan = planNextAction(state({ queueSize: 10, topicCursor: 7 }));
+  assert.equal(plan.topic.query, 'Trend B');
+});
+
+test('a topic is opaque to the policy, which only rotates it', () => {
+  const topics = { items: ['just a string'], fetchedAt: NOW };
+  assert.equal(planNextAction(state({ queueSize: 10, topics })).topic, 'just a string');
 });
 
 test('search and timeline alternate for breadth', () => {
@@ -121,9 +138,9 @@ test('search and timeline alternate for breadth', () => {
   assert.equal(planNextAction(state({ queueSize: 10, history })).type, 'timeline');
 });
 
-test('with no trends available it falls back to the timeline', () => {
-  const trends = { names: [], fetchedAt: NOW };
-  assert.equal(planNextAction(state({ queueSize: 10, trends })).type, 'timeline');
+test('with no topics available it falls back to the timeline', () => {
+  const topics = { items: [], fetchedAt: NOW };
+  assert.equal(planNextAction(state({ queueSize: 10, topics })).type, 'timeline');
 });
 
 /* ---- housekeeping ------------------------------------------------------ */

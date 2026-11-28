@@ -102,7 +102,7 @@ function extractVisibleItems() {
 }
 
 /** Injected, on the trending page: every trend cell's text. */
-function extractTrends() {
+function extractTopics() {
   const cells = document.querySelectorAll('[data-testid="trend"]');
   const trends = [];
 
@@ -252,7 +252,7 @@ export class XCollector extends BaseCollector {
       platform: 'x',
       urlPatterns: X_URL_PATTERNS,
       openUrl: 'https://x.com/home',
-      page: { isLoggedIn, extractVisibleItems, extractReplies, extractTrends },
+      page: { isLoggedIn, extractVisibleItems, extractReplies, extractTopics },
     });
   }
 
@@ -264,15 +264,15 @@ export class XCollector extends BaseCollector {
     return normalizeXReply(raw);
   }
 
-  get trendsUrl() {
+  get topicsUrl() {
     return X_TRENDS_URL;
   }
 
-  searchUrl(trend) {
-    return trendSearchUrl(trend);
+  topicUrl(topic) {
+    return trendSearchUrl(topic);
   }
 
-  normalizeTrend(lines) {
+  normalizeTopic(lines) {
     return cleanTrendName(lines);
   }
 }

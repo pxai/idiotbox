@@ -74,49 +74,80 @@ export class BaseCollector {
     return typeof this.page.extractReplies === 'function';
   }
 
-  /** Can it tell us what is trending, and search for it? */
-  get supportsTrends() {
-    return typeof this.page.extractTrends === 'function' && typeof this.searchUrl === 'function';
+  /**
+   * Can this collector offer topics — things to look at beyond the timeline?
+   *
+   * Two flavours, because the platforms differ: X publishes a trends page
+   * that has to be read, while Reddit has no such thing and instead has
+   * subreddits, which are a fixed list we already know. Both rotate through
+   * the same feeder policy.
+   */
+  get supportsTopics() {
+    return Boolean(this.topicsUrl) || this.staticTopics().length > 0;
   }
 
-  /** The page listing trends, if this platform has one. */
-  get trendsUrl() {
+  /** The page listing topics, for platforms that publish one. */
+  get topicsUrl() {
     return null;
   }
 
-  /** Where to look for posts about a trend. */
+  /** Topics known without loading anything. Free; no page load, no delay. */
+  staticTopics() {
+    return [];
+  }
+
+  /** Where to collect posts for a topic. */
   // eslint-disable-next-line no-unused-vars
-  searchUrl(trend) {
+  topicUrl(topic) {
     return null;
   }
 
-  /** Clean a scraped trend cell into a search term, or null to drop it. */
+  /** Clean a scraped topic cell into a usable topic, or null to drop it. */
   // eslint-disable-next-line no-unused-vars
-  normalizeTrend(lines) {
+  normalizeTopic(lines) {
     return null;
   }
 
   /**
-   * Read the trend list off the page the tab is showing.
-   * @returns {Promise<string[]>} search terms, most prominent first
+   * The topics this platform offers right now.
+   *
+   * For a static list this costs nothing. For a published page, the tab must
+   * already be showing it — the worker navigates, this reads.
+   *
+   * @returns {Promise<string[]>} most prominent first
    */
-  async extractTrends(limit = 12) {
-    if (!this.supportsTrends) return [];
+  async extractTopics(limit = 12) {
+    const statics = this.staticTopics();
+    if (!this.topicsUrl) return statics.slice(0, limit);
+    if (typeof this.page.extractTopics !== 'function') return statics.slice(0, limit);
 
-    const raw = (await this.#inject(this.page.extractTrends)) ?? [];
-    const trends = [];
+    const raw = (await this.#inject(this.page.extractTopics)) ?? [];
+    const topics = [];
 
     for (const entry of raw) {
       try {
-        const name = this.normalizeTrend(entry);
-        if (name && !trends.includes(name)) trends.push(name);
-        if (trends.length >= limit) break;
+        const topic = this.normalizeTopic(entry);
+        if (topic && !topics.includes(topic)) topics.push(topic);
+        if (topics.length >= limit) break;
       } catch (error) {
-        console.warn(`[${this.platform}] failed to read a trend:`, error.message);
+        console.warn(`[${this.platform}] failed to read a topic:`, error.message);
       }
     }
 
-    return trends;
+    return topics;
+  }
+
+  /**
+   * The post's own body text, read from its page.
+   *
+   * Some platforms put the body behind a click from the feed — Reddit shows
+   * a headline in a listing and the text only on the post page. Since we are
+   * already there for the replies, we may as well bring the body back.
+   */
+  async extractBody() {
+    if (typeof this.page.extractBody !== 'function') return '';
+    const text = await this.#inject(this.page.extractBody);
+    return typeof text === 'string' ? text.trim() : '';
   }
 
   /** Run one of the self-contained page functions in a tab. */

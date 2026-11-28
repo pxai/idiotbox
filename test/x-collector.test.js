@@ -170,9 +170,10 @@ test('an empty trend has no url', () => {
   assert.equal(trendSearchUrl(null), null);
 });
 
-test('XCollector declares trend support', () => {
+test('XCollector offers topics by reading a published page', () => {
   const collector = new XCollector();
-  assert.equal(collector.supportsTrends, true);
-  assert.match(collector.trendsUrl, /^https:\/\/x\.com\//);
-  assert.equal(typeof new Function(`return (${collector.page.extractTrends.toString()})`)(), 'function');
+  assert.equal(collector.supportsTopics, true);
+  assert.match(collector.topicsUrl, /^https:\/\/x\.com\//);
+  assert.equal(collector.topicUrl('WebAssembly'), 'https://x.com/search?q=WebAssembly&f=top');
+  assert.equal(typeof new Function(`return (${collector.page.extractTopics.toString()})`)(), 'function');
 });

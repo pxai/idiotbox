@@ -229,9 +229,12 @@ traffic the scraping rules exist to limit. **X is done; Reddit is not.**
       every pass
 - [x] Degrades quietly: a failure still records the attempt, and the card plays with its rails
       collapsed
-- [ ] Reddit: `shreddit-comment` elements on a post page — `author`, `score`, `depth`.
-      Top-level only (`depth="0"`); put the comment score into `reply.score` so the existing
-      ranking places them, and the rail shows the number
+- [x] Reddit: `shreddit-comment` elements on a post page — `author`, `score`, `depth`.
+      Top-level only (`depth="0"`); the comment score goes into `reply.score`, so the existing
+      ranking places them and the rail shows the number
+- [x] Reddit self-text: `[slot="text-body"]` on the post page, collected on the same visit as
+      the comments rather than costing a second page load
+- [x] The number on a reply follows the platform: ♥ for X likes, ▲ for Reddit upvotes
 - [ ] Reddit: collect self-text (`post-body`) into `text` on the same visit, so Reddit cards get
       a justified body rather than only a headline
 - [ ] **Verify by hand:** replies appear on live X cards, the reply tab is reused rather than
@@ -270,8 +273,10 @@ only from it circles.
       with, not what was posted most recently
 - [x] One tab for everything Idiotbox navigates — post pages, trends, searches — reused, and
       excluded from the collector's own tab lookup
-- [ ] Reddit: `r/popular` and per-subreddit feeds give breadth without a trends page; decide
-      whether rotating subreddits is the equivalent and wire it into the same policy
+- [x] Reddit: subreddits are the equivalent of trends and cost no page load to "discover", so
+      the feeder now rotates a mixed list — `{platform, query}` either way, round-robined so
+      neither platform monopolises the channel. `/top/?t=day`, for the same reason X asks for Top
+- [ ] Let the settings page choose the subreddits; `DEFAULT_SUBREDDITS` is a starting list
 - [ ] **Verify by hand:** leave it running an hour. The channel should never repeat or stall, and
       the service worker log should show far fewer actions than the ceilings allow
 
