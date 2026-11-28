@@ -540,6 +540,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       // somebody is still watching, instead of refusing to collect for good.
       feedState
         .markWatching(sender.tab?.id ?? null, message.visible !== false)
+        .then(() => queue.remove(message.played ?? []))
         .then(() => runFeedTick(message.remaining, message.upcoming ?? []))
         .then(sendResponse);
       return true;

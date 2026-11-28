@@ -31,6 +31,29 @@ export function createQueueManager(storage, { key = QUEUE_KEY, max = MAX_QUEUE }
     },
 
     /**
+     * Drop cards the viewer has already watched.
+     *
+     * The queue is what is left to watch, not a history. Keeping played
+     * cards in it meant that reopening the player — which cannot remember
+     * in a variable what it showed last time — replayed the whole backlog
+     * from the top, while the worker saw a queue full of "unplayed" cards
+     * and decided it had plenty.
+     *
+     * @returns {Promise<number>} how many were removed
+     */
+    async remove(ids) {
+      const drop = new Set(ids ?? []);
+      if (!drop.size) return 0;
+
+      const queue = await read();
+      const kept = queue.filter((item) => !drop.has(item.id));
+      if (kept.length === queue.length) return 0;
+
+      await storage.set(key, kept);
+      return queue.length - kept.length;
+    },
+
+    /**
      * Append items, skipping invalid ones and ids already queued, then trim to
      * `max` by dropping from the front.
      *

@@ -113,3 +113,19 @@ test('updateItem on an empty queue is a no-op', async () => {
   const queue = createQueueManager(fakeStorage());
   assert.equal(await queue.updateItem('a', { replies: [] }), false);
 });
+
+test('watched cards are removed: the queue is what is left to watch', () => {
+  // Keeping them meant a reopened player — which cannot remember in a
+  // variable what it showed last time — replayed the backlog from the top,
+  // while the worker saw a queue full of "unplayed" cards and idled.
+  const storage = fakeStorage();
+  const queue = createQueueManager(storage);
+  return (async () => {
+    await queue.append([item('x_1'), item('x_2'), item('x_3')]);
+    assert.equal(await queue.remove(['x_1', 'x_3']), 2);
+    assert.deepEqual((await queue.all()).map((i) => i.id), ['x_2']);
+    assert.equal(await queue.remove(['x_9']), 0);
+    assert.equal(await queue.remove([]), 0);
+    assert.equal(await queue.remove(undefined), 0);
+  })();
+});
