@@ -2,9 +2,13 @@ name: build
 
 on:
   push:
-    branches: [main]
+    branches: [main, master]
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
 
 jobs:
   build:
@@ -29,6 +33,7 @@ jobs:
         run: npm run build
 
       - name: Upload unpacked extension
+        id: unpacked
         uses: actions/upload-artifact@v4
         with:
           name: idiotbox-unpacked
@@ -36,8 +41,64 @@ jobs:
           if-no-files-found: error
 
       - name: Upload zipped extension
+        id: zipped
         uses: actions/upload-artifact@v4
         with:
           name: idiotbox-zip
           path: dist/*.zip
           if-no-files-found: error
+
+      # Every run says, on its own summary page, how to get the extension and
+      # load it — so a reviewer never has to guess where the build went.
+      - name: Write download instructions to the run summary
+        run: |
+          {
+            echo "## Try this build"
+            echo
+            echo "Download **[idiotbox-unpacked](${{ steps.unpacked.outputs.artifact-url }})**"
+            echo "(or [the zip](${{ steps.zipped.outputs.artifact-url }})), unzip it, then:"
+            echo
+            echo "1. open \`chrome://extensions\`"
+            echo "2. turn on **Developer mode**"
+            echo "3. **Load unpacked** → the unzipped \`idiotbox\` folder"
+            echo "4. click the Idiotbox icon → **Launch Idiotbox**"
+            echo
+            echo "_GitHub serves artifact downloads only to signed-in users._"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # ...and every PR gets the same thing as a comment, updated in place.
+      # ...and every PR gets the same thing as a comment, updated in place.
+      - name: Comment the download link on the PR
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        env:
+          # Passed as env rather than interpolated into the script body.
+          UNPACKED_URL: ${{ steps.unpacked.outputs.artifact-url }}
+          ZIP_URL: ${{ steps.zipped.outputs.artifact-url }}
+        with:
+          script: |
+            const marker = '<!-- idiotbox-build -->';
+            const body = [
+              marker,
+              '### Try this build',
+              '',
+              `Download **[idiotbox-unpacked](${process.env.UNPACKED_URL})** or ` +
+                `**[the zip](${process.env.ZIP_URL})**, unzip it, then:`,
+              '',
+              '`chrome://extensions` → Developer mode → **Load unpacked** → the `idiotbox` folder →',
+              'click the Idiotbox icon → **Launch Idiotbox**.',
+              '',
+              `Built from ${context.sha.slice(0, 7)}. ` +
+                'GitHub serves artifact downloads only to signed-in users.',
+            ].join('\n');
+
+            const { owner, repo } = context.repo;
+            const issue_number = context.payload.pull_request.number;
+            const comments = await github.rest.issues.listComments({ owner, repo, issue_number });
+            const existing = comments.data.find((c) => c.body?.includes(marker));
+
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }

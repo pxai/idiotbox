@@ -74,7 +74,10 @@ export function validateItem(item) {
     });
   }
 
-  if (!item.text && !item.media.some?.((m) => m.type !== 'none')) {
+  // Guard the access: scraped junk reaches this function with media missing.
+  const hasMedia =
+    Array.isArray(item.media) && item.media.some((m) => m?.type && m.type !== 'none');
+  if (!item.text && !hasMedia) {
     errors.push('item must have text or at least one media entry');
   }
 

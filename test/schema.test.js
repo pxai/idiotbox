@@ -50,3 +50,17 @@ test('validateItem tolerates junk', () => {
   assert.deepEqual(validateItem(null), ['item is not an object']);
   assert.deepEqual(validateItem('nope'), ['item is not an object']);
 });
+
+test('validateItem survives an item with no media array', () => {
+  // Scraped junk arrives shaped like this; it must report, not throw.
+  const errors = validateItem({
+    id: 'x_1',
+    platform: 'x',
+    author: { name: 'a' },
+    text: '',
+    originalUrl: 'https://x.com/1',
+    collectedAt: 1,
+  });
+  assert.ok(errors.includes('media must be an array'));
+  assert.ok(errors.includes('item must have text or at least one media entry'));
+});

@@ -1,17 +1,21 @@
 /**
  * Idiotbox player: the lean-back loop.
  *
- * Milestone 2 plays a hardcoded mock queue. Milestone 3 swaps MOCK_QUEUE for
- * the real queue and asks the service worker to refill it.
+ * Plays the queue the service worker fills, and asks for more before running
+ * dry. Open `player.html?mock=1` to play the hardcoded mock queue instead,
+ * which is how the UI can be worked on without an extension context.
  *
  * Timing rules live in src/core/playback.js (pure, unit-tested); this file
  * only does DOM, timers and input.
  */
-import { dwellFor, progressRatio, stepIndex } from '../core/playback.js';
+import { dwellFor, needsRefill, progressRatio, stepIndex } from '../core/playback.js';
 import { primaryMediaType } from '../core/schema.js';
+import { createQueueManager, QUEUE_KEY } from '../core/queue-manager.js';
+import { chromeStorage } from '../storage.js';
 import { MOCK_QUEUE } from './mock-queue.js';
 
 const HUD_IDLE_MS = 3_000;
+const USE_MOCK = new URLSearchParams(location.search).has('mock');
 
 const stage = document.getElementById('stage');
 const layers = [...stage.querySelectorAll('.layer')];
@@ -21,7 +25,9 @@ const positionEl = document.getElementById('position');
 const pausedFlag = document.getElementById('paused-flag');
 const mutedFlag = document.getElementById('muted-flag');
 
-const queue = MOCK_QUEUE;
+/** The live playlist. Replaced in place so indexes stay valid as it grows. */
+const queue = [];
+const queueManager = USE_MOCK ? null : createQueueManager(chromeStorage);
 
 const state = {
   index: -1,
@@ -35,6 +41,7 @@ const state = {
   startedAt: 0,
   frame: null,
   hudTimer: null,
+  refillPending: false,
 };
 
 /* ---- rendering -------------------------------------------------------- */
@@ -153,8 +160,11 @@ function show(index) {
     });
   }
 
-  positionEl.textContent = `${index + 1} / ${queue.length}`;
+  refreshPosition();
   if (state.paused) pause(true);
+
+  // Ask for more while there is still something left to play.
+  if (needsRefill(queue.length - (index + 1))) requestMore();
 }
 
 function advance(step) {
@@ -258,17 +268,81 @@ document.addEventListener('keydown', (event) => {
 
 document.addEventListener('mousemove', showHud);
 
+/* ---- queue ------------------------------------------------------------ */
+
+/** Append items we do not already hold, keeping the current index valid. */
+function mergeIntoQueue(items) {
+  const known = new Set(queue.map((item) => item.id));
+  let added = 0;
+  for (const item of items) {
+    if (known.has(item.id)) continue;
+    known.add(item.id);
+    queue.push(item);
+    added += 1;
+  }
+  if (added) refreshPosition();
+  return added;
+}
+
+function refreshPosition() {
+  positionEl.textContent = queue.length ? `${state.index + 1} / ${queue.length}` : '';
+}
+
+/** Ask the background worker to go and collect. One request at a time. */
+async function requestMore() {
+  if (USE_MOCK || state.refillPending) return;
+  state.refillPending = true;
+  try {
+    const reply = await chrome.runtime.sendMessage({ type: 'REQUEST_MORE_CONTENT' });
+    if (reply?.reasons?.length) console.info('[idiotbox] collector:', reply.reasons.join('; '));
+    if (!reply?.added) showEmptyIfIdle(reply);
+  } catch (error) {
+    console.warn('[idiotbox] could not reach the background worker:', error.message);
+  } finally {
+    state.refillPending = false;
+  }
+}
+
+function showEmptyIfIdle(reply) {
+  if (queue.length) return;
+  emptyEl.hidden = false;
+  const reason = reply?.reasons?.[0];
+  if (reason) document.getElementById('empty-hint').textContent = reason;
+}
+
 /* ---- start ------------------------------------------------------------ */
 
-function main() {
+async function main() {
+  mutedFlag.hidden = !state.muted;
+
+  const initial = USE_MOCK ? MOCK_QUEUE : await queueManager.all();
+  mergeIntoQueue(initial);
+
+  if (!USE_MOCK) {
+    // The worker writes straight to storage, so new items show up here
+    // without the player having to poll.
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== 'local' || !changes[QUEUE_KEY]) return;
+      const added = mergeIntoQueue(changes[QUEUE_KEY].newValue ?? []);
+      if (added && emptyEl.hidden === false) {
+        emptyEl.hidden = true;
+        if (state.index < 0) show(0);
+      }
+    });
+  }
+
+  showHud();
+  // Start the loop even on an empty queue: tick() idles until a card is up,
+  // so items arriving later start playing instead of freezing on card one.
+  state.frame = requestAnimationFrame(tick);
+
   if (!queue.length) {
-    emptyEl.hidden = false;
+    showEmptyIfIdle();
+    requestMore();
     return;
   }
-  mutedFlag.hidden = !state.muted;
+
   show(0);
-  showHud();
-  state.frame = requestAnimationFrame(tick);
 }
 
 main();

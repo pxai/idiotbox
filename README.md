@@ -29,6 +29,11 @@ While actively editing, you can instead **Load unpacked** the repo root — the 
 and Chrome reads `src/` directly, so you only need **Reload**, no rebuild. Build before sharing or
 when you want to confirm the packaged output is correct.
 
+## Try a build from a PR
+
+Every PR gets the built extension attached by CI, with the download links in a comment on the PR.
+Download **idiotbox-unpacked**, unzip, and Load unpacked as above — no checkout, no build.
+
 ## Local tasks
 
 ```bash
@@ -37,5 +42,8 @@ npm test          # unit tests, node --test
 npm run build     # manifest check -> dist/idiotbox/ + dist/idiotbox-<version>.zip
 npm run verify    # lint + test + build, i.e. what CI runs
 ```
+
+Working on the player UI without an extension context? `player.html?mock=1` plays a hardcoded mock
+queue, so it runs from any local static server.
 
 Working on this with an AI assistant? Start with [AGENTS.md](./AGENTS.md).
