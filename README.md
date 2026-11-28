@@ -4,7 +4,9 @@ A zero-backend Chrome extension (Manifest V3) that turns your already logged-in 
 continuous, fullscreen, lean-back TV channel. Content is read from the rendered DOM of your own
 tabs — no platform APIs, no servers, nothing leaves your browser.
 
-Status: **MVP in progress.** See [TASKS.md](./TASKS.md).
+Sources: **X** and **Reddit**, interleaved. Instagram is not built yet.
+
+Status: **MVP feature-complete, pending a live run.** See [TASKS.md](./TASKS.md).
 
 ## Try it in Chrome
 

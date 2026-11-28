@@ -1,0 +1,62 @@
+[
+  {
+    "_note": "text post",
+    "id": "t3_1abc23",
+    "title": "What is the most useful thing you learned this year?",
+    "author": "grace",
+    "subreddit": "r/AskReddit",
+    "permalink": "/r/AskReddit/comments/1abc23/what_is_the_most_useful_thing/",
+    "contentHref": "https://www.reddit.com/r/AskReddit/comments/1abc23/what_is_the_most_useful_thing/",
+    "postType": "text",
+    "createdAt": "2026-11-28T09:12:31.000Z",
+    "thumbnail": null
+  },
+  {
+    "_note": "image post",
+    "id": "t3_2def45",
+    "title": "Expired film, unexpected colours",
+    "author": "ada",
+    "subreddit": "r/analog",
+    "permalink": "/r/analog/comments/2def45/expired_film/",
+    "contentHref": "https://i.redd.it/abc123.jpg",
+    "postType": "image",
+    "createdAt": "2026-11-28T08:40:00.000Z",
+    "thumbnail": "https://preview.redd.it/abc123.jpg?width=640"
+  },
+  {
+    "_note": "video post: v.redd.it is DASH, so the thumbnail stands in",
+    "id": "t3_3ghi67",
+    "title": "Five seconds of test pattern",
+    "author": "linus",
+    "subreddit": "r/videos",
+    "permalink": "/r/videos/comments/3ghi67/five_seconds/",
+    "contentHref": "https://v.redd.it/xyz789",
+    "postType": "video",
+    "createdAt": "2026-11-27T18:00:00.000Z",
+    "thumbnail": "https://external-preview.redd.it/xyz789.jpg"
+  },
+  {
+    "_note": "link post with no media of its own",
+    "id": "t3_4jkl89",
+    "title": "A good article about CRT phosphors",
+    "author": "hopper",
+    "subreddit": "r/vintagecomputing",
+    "permalink": "/r/vintagecomputing/comments/4jkl89/crt_phosphors/",
+    "contentHref": "https://example.com/crt-phosphors",
+    "postType": "link",
+    "createdAt": "2026-11-27T12:00:00.000Z",
+    "thumbnail": null
+  },
+  {
+    "_note": "gif post",
+    "id": "t3_5mno01",
+    "title": "Perfect loop",
+    "author": "ada",
+    "subreddit": "r/perfectloops",
+    "permalink": "/r/perfectloops/comments/5mno01/perfect_loop/",
+    "contentHref": "https://i.redd.it/loop.gif",
+    "postType": "image",
+    "createdAt": "2026-11-26T22:15:00.000Z",
+    "thumbnail": null
+  }
+]

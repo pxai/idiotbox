@@ -30,6 +30,14 @@
       legend { padding: 0 0 6px; color: #a3a3a3; font-size: 11px; text-transform: uppercase; }
       label { display: flex; gap: 8px; align-items: center; padding: 3px 0; }
       #status { margin: 10px 0 0; color: #a3a3a3; font-size: 11px; min-height: 1.4em; }
+      .soon { color: #737373; }
+      .soon span {
+        margin-left: auto;
+        padding: 1px 6px;
+        border-radius: 999px;
+        background: #262626;
+        font-size: 10px;
+      }
     </style>
   </head>
   <body>
@@ -39,7 +47,7 @@
       <legend>Sources</legend>
       <label><input type="checkbox" data-platform="x" /> X</label>
       <label><input type="checkbox" data-platform="reddit" /> Reddit</label>
-      <label><input type="checkbox" data-platform="instagram" /> Instagram</label>
+      <label class="soon"><input type="checkbox" data-platform="instagram" disabled /> Instagram <span>soon</span></label>
     </fieldset>
     <p id="status"></p>
     <script type="module" src="popup.js"></script>
