@@ -1,7 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeItem } from '../src/core/schema.js';
-import { BaseCollector, MAX_SCROLL_PASSES } from '../src/collectors/base-collector.js';
+import { BaseCollector, MAX_SCROLL_PASSES, READY_POLL } from '../src/collectors/base-collector.js';
+
+// Waiting for a page is real seconds against a real site; not here.
+READY_POLL.timeoutMs = 20;
+READY_POLL.intervalMs = 5;
 
 /**
  * BaseCollector is abstract, so the fake page needs a concrete subclass.
@@ -105,6 +109,13 @@ test('waiting stops as soon as the page is ready', async () => {
 test('waiting gives up rather than hanging the channel', async () => {
   const { collector } = fakeCollector({ ready: [false] });
   assert.equal(await collector.waitUntilReady(30, 1), false);
+});
+
+test('the default wait comes from READY_POLL, not a buried number', () => {
+  // The worker calls waitUntilReady() with no arguments, so this seam is
+  // the only thing standing between a slow page and a stalled channel.
+  const { collector } = fakeCollector({ ready: [false] });
+  return collector.waitUntilReady().then((ready) => assert.equal(ready, false));
 });
 
 test('a collector with no readiness check just waits once', async () => {
