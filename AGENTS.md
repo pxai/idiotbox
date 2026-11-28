@@ -122,6 +122,62 @@ three a side. Rules it is easy to break:
 `src/core/layout.js` owns the configuration and validates it, falling back to defaults on junk —
 a broken stored value must never blank the screen.
 
+## A page outlives the extension that served it
+
+Reloading the extension is how you pick up a change, and it **permanently
+invalidates the context of every page already open**. `chrome` survives,
+`chrome.runtime.id` goes undefined, and every message throws
+"Extension context invalidated".
+
+A player left in that state replays its in-memory queue for ever, receives
+no storage events, and never wakes the worker — which then shows as
+*inactive* on `chrome://extensions`. That is indistinguishable from a
+channel that refuses to renew, and it is the state the player is left in
+every single time you reload the extension while it is open.
+
+So: **never swallow a message rejection.** `sendToWorker` distinguishes a
+sleeping worker (fine, the next tick wakes it) from a dead context (reload
+the page once, then say so). Everything the player sends goes through it.
+
+## Fixtures come off the real page
+
+Every scrape test fixture must be copied from the live DOM, not invented
+from what the markup ought to look like. A trend cell really arrives as:
+
+```
+["1", "·", "Sports · Trending", "Alavés", "Trending with Madrid"]
+```
+
+The invented fixtures had no rank line, so `cleanTrendName` returning "1"
+passed every test while the channel searched X for "1", "2", "3" — and
+trends are the whole mechanism for finding posts beyond one timeline.
+
+Open the page, run the injected function's body in the console, paste what
+comes back. It takes two minutes and it is the only way these show up.
+
+## Keeping the channel fed
+
+The whole product is that it never repeats. Two rules carry that, and both
+have been broken in ways that looked fine in a mock:
+
+- **"Enough" means unplayed, never queued.** The queue only grows — played
+  cards stay in it — so any budget measured against its total size stops
+  collection for good once it has ever been reached, and the channel loops.
+  `remaining` is the count of cards the player has not shown.
+- **The queue is what is left to watch, not a history.** Played cards are
+  dropped from it. The player cannot remember across a reload what it
+  showed, so keeping them meant every reopen replayed the same backlog from
+  the top while the worker, seeing a large queue, decided it had plenty.
+- **Replies must never outrank content.** A reply is one page load for one
+  card; a content action brings back a dozen. Replies sat above content in
+  the priority list, and since there is nearly always a card without
+  replies, almost every action went on replies. Simulated over an hour that
+  is 49 of 60 actions and a channel empty for 36 minutes of it.
+
+`node --test test/service-worker.test.js` boots the real worker against a
+fake `chrome`, which is the only place these show up. Simulate an hour
+before believing a pacing change.
+
 ## Colour
 
 One accent, defined once per page as `--accent`: GitHub's button green, `#238636`.
@@ -177,6 +233,23 @@ state of affairs, and it has already broken the channel once in a way no unit te
 - **Test it against a fake `chrome`.** `test/service-worker.test.js` boots the real worker and
   restarts it by re-importing the module over the same storage. Pure-module tests cannot see any
   of this.
+
+## A page outlives the extension that served it
+
+Reloading the extension is how you pick up a change, and it **permanently
+invalidates the context of every page already open**. `chrome` survives,
+`chrome.runtime.id` goes undefined, and every message throws
+"Extension context invalidated".
+
+A player left in that state replays its in-memory queue for ever, receives
+no storage events, and never wakes the worker — which then shows as
+*inactive* on `chrome://extensions`. That is indistinguishable from a
+channel that refuses to renew, and it is the state the player is left in
+every single time you reload the extension while it is open.
+
+So: **never swallow a message rejection.** `sendToWorker` distinguishes a
+sleeping worker (fine, the next tick wakes it) from a dead context (reload
+the page once, then say so). Everything the player sends goes through it.
 
 ## Fixtures come off the real page
 

@@ -406,19 +406,19 @@ in `let`s.
       yields 20 replies with handles, avatars and like counts. The reply
       selectors were never wrong — the retry latch was
 
-## Milestone 19 — One tab ✅
+## Milestone 18 — The page that outlived its extension ✅
 
-- [x] It kept a tab per platform *plus* a work tab, and raced to open more:
-      collection runs the platforms together, so both found no tab
-      registered and both opened one. That is where the extra pages came
-      from
-- [x] Everything now takes turns on a single tab through `useTab`
-- [x] The tab is muted — `tabs.create` has no option for it, so it takes a
-      follow-up `tabs.update`
-- [x] Tabs the user opened are never touched: no more scrolling a page
-      somebody is reading
-- [x] Tested: collecting both platforms, topics and replies opens exactly
-      one tab, pinned and muted
+- [x] **Reloading the extension left the open player talking to nothing.**
+      Every message threw, the rejection was swallowed as "worker asleep",
+      and the player replayed its in-memory queue for ever while the worker
+      showed as inactive. Which is exactly what a channel that will not
+      renew looks like — and what you get every time you reload the
+      extension to pick up a fix
+- [x] All messages go through `sendToWorker`, which tells a sleeping worker
+      from a dead context and reconnects the page once (`planReconnect`)
+- [x] A notice the viewer can read from the sofa when it cannot reconnect
+- [x] The HUD says what the feeder is doing: fresh cards and the last action
+- [x] The running version is on screen and in both consoles — v0.2.0
 
 ## Backlog (not MVP)
 

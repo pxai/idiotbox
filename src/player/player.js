@@ -21,6 +21,7 @@ import { DEFAULT_LAYOUT, arrangeReplies } from '../core/layout.js';
 import { DEFAULT_SETTINGS, SETTINGS_KEY, resolveSettings } from '../core/settings.js';
 import { formatCount, rankReplies } from '../core/replies.js';
 import { createQueueManager, QUEUE_KEY } from '../core/queue-manager.js';
+import { planReconnect } from '../core/reconnect.js';
 import { chromeStorage } from '../storage.js';
 import { MOCK_QUEUE } from './mock-queue.js';
 import { BRAND_ICONS } from './brand-icons.js';
@@ -39,6 +40,8 @@ const REPLY_PREFETCH_AHEAD = 2;
  * plays, instead of only when the channel has already run dry.
  */
 const FEED_TICK_MS = 10_000;
+/** Marks a reconnect attempt, so a dead extension cannot loop the page. */
+const RECONNECT_KEY = 'idiotbox:reconnected-at';
 const PARAMS = new URLSearchParams(location.search);
 const USE_MOCK = PARAMS.has('mock');
 /** `?empty` forces the empty state, which is otherwise awkward to reach on purpose. */
@@ -59,6 +62,9 @@ const layers = [...stage.querySelectorAll('.layer')];
 const emptyEl = document.getElementById('empty');
 const progressFill = document.getElementById('progress-fill');
 const positionEl = document.getElementById('position');
+const noticeEl = document.getElementById('notice');
+const feedEl = document.getElementById('feed-status');
+const versionEl = document.getElementById('version');
 const pausedFlag = document.getElementById('paused-flag');
 const mutedFlag = document.getElementById('muted-flag');
 
@@ -86,6 +92,10 @@ const state = {
   played: new Set(),
   /** Played ids not yet reported to the worker, which drops them. */
   playedUnreported: [],
+  /** Set once the extension has been reloaded out from under this page. */
+  contextDead: false,
+  lastAction: null,
+  lastWorkerError: null,
   repliesRequested: new Set(),
   feedTimer: null,
 };
@@ -503,22 +513,26 @@ function prefetchReplies(fromIndex) {
     if (item.repliesFetchedAt || item.replies?.length) continue;
 
     state.repliesRequested.add(item.id);
-    chrome.runtime.sendMessage({ type: 'REQUEST_REPLIES', id: item.id }).then(
-      (reply) => {
-        // Anything temporary — busy, cooling down, not rendered yet — must
-        // leave the card askable again, or it stays bare for good.
-        if (reply?.retry || !reply) state.repliesRequested.delete(item.id);
-      },
-      () => {
-        // Worker asleep or busy; it will be asked again for the next card.
-        state.repliesRequested.delete(item.id);
-      },
-    );
+    sendToWorker({ type: 'REQUEST_REPLIES', id: item.id }).then((reply) => {
+      // Anything temporary — busy, cooling down, not rendered yet — must
+      // leave the card askable again, or it stays bare for good.
+      if (reply?.retry || !reply) state.repliesRequested.delete(item.id);
+    });
   }
 }
 
 function refreshPosition() {
   positionEl.textContent = queue.length ? `${state.index + 1} / ${queue.length}` : '';
+
+  // What the channel is doing, where someone can see it without devtools.
+  // "It is not renewing" and "it is renewing and you cannot tell" look the
+  // same from the sofa, and only one of them is a bug.
+  if (!IN_EXTENSION || USE_MOCK) return;
+  const fresh = unplayed();
+  const last = state.lastAction
+    ? `${state.lastAction.type}${state.lastAction.added ? ` +${state.lastAction.added}` : ''} ${Math.round((Date.now() - state.lastAction.at) / 1000)}s ago`
+    : 'nothing yet';
+  feedEl.textContent = `${fresh} fresh · ${last}`;
 }
 
 /** Ask the background worker to go and collect. One request at a time. */
@@ -526,7 +540,7 @@ async function requestMore() {
   if (USE_MOCK || !IN_EXTENSION || state.refillPending) return;
   state.refillPending = true;
   try {
-    const reply = await chrome.runtime.sendMessage({
+    const reply = await sendToWorker({
       type: 'REQUEST_MORE_CONTENT',
       remaining: unplayed(),
     });
@@ -631,45 +645,117 @@ function startFeeding() {
     if (document.hidden) return;
     // `visible` rides along: the worker's presence is a heartbeat, and this
     // is the heartbeat. `upcoming` tells it which cards are worth replies.
-    chrome.runtime
-      .sendMessage({
-        type: 'FEED_TICK',
-        remaining: unplayed(),
-        upcoming: upcomingIds(),
-        played: reportPlayed(),
-        visible: true,
-      })
-      .then(
-        (reply) => {
-          if (reply?.action) {
-            console.info(`[idiotbox] fed: ${reply.action}`, reply.added ?? reply.topics ?? '');
-          }
-        },
-        () => {
-          /* worker asleep; the next tick wakes it */
-        },
-      );
+    sendToWorker({
+      type: 'FEED_TICK',
+      remaining: unplayed(),
+      upcoming: upcomingIds(),
+      played: reportPlayed(),
+      visible: true,
+    }).then((reply) => {
+      if (!reply) return;
+      if (reply.action) {
+        state.lastAction = { type: reply.action, at: Date.now(), added: reply.added ?? null };
+        console.info(`[idiotbox] fed: ${reply.action}`, reply.added ?? reply.topics ?? '');
+      }
+      refreshPosition();
+    });
   };
 
   state.feedTimer = setInterval(tick, FEED_TICK_MS);
   tick();
 }
 
+/**
+ * Is this page still attached to a living extension?
+ *
+ * Reloading the extension — which is what you do to pick up a change —
+ * permanently invalidates the context of every page already open. The
+ * `chrome` object survives, but `chrome.runtime.id` goes undefined and every
+ * call throws "Extension context invalidated".
+ */
+function contextAlive() {
+  try {
+    return Boolean(chrome.runtime?.id);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Every message to the worker goes through here.
+ *
+ * The rejection used to be swallowed as "worker asleep, the next tick will
+ * wake it". That is true of a sleeping worker and false of a dead context:
+ * nothing wakes it, the ticks stop arriving, storage events stop firing, and
+ * the player happily replays whatever is already in memory for ever while
+ * the worker shows as inactive. That looks exactly like a channel that will
+ * not renew, and it is the state this page is left in every time the
+ * extension is reloaded underneath it.
+ */
+function sendToWorker(message) {
+  if (!contextAlive()) {
+    handleDeadContext();
+    return Promise.resolve(null);
+  }
+
+  return chrome.runtime.sendMessage(message).catch((error) => {
+    if (!contextAlive()) handleDeadContext();
+    else state.lastWorkerError = error?.message ?? String(error);
+    return null;
+  });
+}
+
+/**
+ * Recover from the extension being reloaded: say so, then reconnect by
+ * reloading the page, which is the only way back to a live context.
+ * Once only — if it happens again straight away the extension is gone
+ * rather than restarting, and a reload loop helps nobody.
+ */
+function handleDeadContext() {
+  if (state.contextDead) return;
+  state.contextDead = true;
+  clearInterval(state.feedTimer);
+  state.feedTimer = null;
+
+  let lastAttemptAt = null;
+  try {
+    lastAttemptAt = sessionStorage.getItem(RECONNECT_KEY);
+  } catch {
+    /* private window: treat it as a first attempt */
+  }
+
+  const plan = planReconnect({ lastAttemptAt });
+  announce(plan.message);
+  if (plan.action !== 'reload') return;
+
+  try {
+    sessionStorage.setItem(RECONNECT_KEY, String(Date.now()));
+  } catch {
+    /* one reconnect attempt is still better than none */
+  }
+  setTimeout(() => location.reload(), 1200);
+}
+
+/** A line the viewer can actually see, since nobody watches with devtools open. */
+function announce(text) {
+  noticeEl.textContent = text;
+  noticeEl.hidden = false;
+  showHud();
+}
+
 /** Let the worker know whether anybody is actually watching. */
 function reportPresence() {
   if (USE_MOCK || !IN_EXTENSION) return;
-  chrome.runtime.sendMessage({ type: 'PLAYER_READY' }).catch(() => {});
+  sendToWorker({ type: 'PLAYER_READY' });
 
   document.addEventListener('visibilitychange', () => {
-    chrome.runtime
-      .sendMessage({ type: 'PLAYER_VISIBILITY', visible: !document.hidden })
-      .catch(() => {});
+    sendToWorker({ type: 'PLAYER_VISIBILITY', visible: !document.hidden });
   });
 
   window.addEventListener('pagehide', () => {
     clearInterval(state.feedTimer);
     state.feedTimer = null;
-    chrome.runtime.sendMessage({ type: 'PLAYER_CLOSED' }).catch(() => {});
+    sendToWorker({ type: 'PLAYER_CLOSED' });
   });
 }
 
@@ -720,6 +806,15 @@ async function main() {
         if (state.index < 0) show(0);
       }
     });
+  }
+
+  // Which build is on screen. Three rounds of "it is fixed" against an
+  // extension that may or may not have picked the change up is three rounds
+  // too many: the version is now visible from the sofa.
+  if (IN_EXTENSION) {
+    const { version } = chrome.runtime.getManifest();
+    versionEl.textContent = `v${version}`;
+    console.info(`[idiotbox] player v${version}`);
   }
 
   showHud();

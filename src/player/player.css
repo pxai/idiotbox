@@ -513,3 +513,31 @@ kbd {
   margin: 0 auto 0.6em;
   color: var(--accent);
 }
+
+.version {
+  opacity: 0.55;
+}
+
+/* What the feeder is doing, in the HUD next to the position. */
+.feed-status {
+  color: var(--accent-text);
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * A message the viewer sees from the sofa. Reserved for the one thing they
+ * have to act on: the extension was reloaded and this page is now talking to
+ * nothing.
+ */
+.notice {
+  position: fixed;
+  inset-inline: 0;
+  top: 0;
+  z-index: 40;
+  margin: 0;
+  padding: 0.9em 1.2em;
+  background: var(--accent);
+  color: #fff;
+  font-size: clamp(0.9rem, 1.1vw, 1.15rem);
+  text-align: center;
+}
