@@ -14,8 +14,16 @@
     </main>
 
     <div id="empty" hidden>
-      <p class="empty-title">Nothing to play yet</p>
-      <p class="empty-hint" id="empty-hint">Open a feed you are logged in to, then reopen Idiotbox.</p>
+      <div class="empty-top">
+        <p class="empty-title">Nothing to play yet</p>
+        <p class="empty-hint" id="empty-hint">
+          Open a feed you are logged in to, then reopen Idiotbox.
+        </p>
+      </div>
+      <div class="empty-networks">
+        <p class="networks-label">Sign in to a feed to start the channel</p>
+        <ul id="networks" class="networks"></ul>
+      </div>
     </div>
 
     <div id="hud">

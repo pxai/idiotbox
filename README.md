@@ -45,7 +45,12 @@ npm run build     # manifest check -> dist/idiotbox/ + dist/idiotbox-<version>.z
 npm run verify    # lint + test + build, i.e. what CI runs
 ```
 
+Brand icons come from [Simple Icons](https://simpleicons.org) (CC0 1.0) and are generated into
+`src/player/brand-icons.js` by `npm run build:icons`. They are bundled, not fetched — the
+extension makes no network request of its own.
+
 Working on the player UI without an extension context? `player.html?mock=1` plays a hardcoded mock
-queue, so it runs from any local static server.
+queue, so it runs from any local static server; add `&empty=1` to see the empty state and its
+network picker.
 
 Working on this with an AI assistant? Start with [AGENTS.md](./AGENTS.md).

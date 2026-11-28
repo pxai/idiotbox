@@ -14,6 +14,9 @@ Non-negotiable constraints:
 - **Zero backend.** No servers, no databases, no credential storage. Everything stays in the browser.
 - **Zero official APIs.** No X API, Reddit API or Instagram Graph API — DOM reading only.
 - **Session reuse.** Never handle passwords or tokens; rely on the user's existing Chrome session.
+- **A session is not a requirement.** Collect whatever a platform shows the public, and require a
+  login only where the site itself does. A collector that refuses an anonymous page the site would
+  have served is a bug — see Milestone 6 in `TASKS.md`.
 - **Platform-agnostic player.** Collectors normalize to the `MediaItem` schema; the player never
   learns which platform an item came from beyond a badge string.
 
@@ -38,7 +41,7 @@ src/background/            service worker: finds tabs, injects collectors, fills
 src/collectors/            one reader per platform, all extending BaseCollector
 src/core/                  schema, playback, queue-manager, deduplicator, playlist, sources
                            — all pure, no chrome.* access
-src/player/                the fullscreen TV UI
+src/player/                the fullscreen TV UI (brand-icons.js is GENERATED — see build:icons)
 src/popup/                 launcher + source toggles
 src/storage.js             the ONLY module that touches chrome.storage.local
 scripts/                   check-manifest.js, build.js (plain node, no deps)
@@ -83,7 +86,7 @@ so a finding is almost always a real mistake. Fix it rather than disabling the r
 2. `chrome://extensions` → Developer mode → **Load unpacked** → `dist/idiotbox/`
 3. Click the toolbar icon → **Launch Idiotbox**.
 4. For player/UI work with no extension context: `player.html?mock=1` plays the mock queue, so it
-   runs from any local server.
+   runs from any local server. `?empty` forces the empty state and its network picker.
 5. For collector work: open the platform in another tab, logged in, then watch the player and
    the service worker console (`chrome://extensions` → *service worker*).
 
@@ -134,6 +137,7 @@ check that comment still points at something installable.
 ## Things not to do
 
 - Do not add a backend, analytics, telemetry, or any outbound request to a non-platform host.
+  That includes webfonts and icon CDNs: bundle the artwork instead, as `build:icons` does.
 - Do not store or transmit user content anywhere outside `chrome.storage.local`.
 - Do not widen `permissions` or `host_permissions` beyond the platforms actually implemented.
 - Do not commit `dist/` or `node_modules/`.
