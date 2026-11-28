@@ -14,6 +14,7 @@ import { RedditCollector } from '../collectors/reddit-collector.js';
 import { createQueueManager } from '../core/queue-manager.js';
 import { createDeduplicator } from '../core/deduplicator.js';
 import { interleave } from '../core/playlist.js';
+import { randomDelay } from '../collectors/base-collector.js';
 import { DEFAULT_SOURCES } from '../core/sources.js';
 import { chromeStorage } from '../storage.js';
 
@@ -95,7 +96,13 @@ function waitForLoad(tabId, timeoutMs = 15_000) {
  * open one pinned and muted so it stays out of the way.
  */
 async function findOrOpenTab(collector) {
-  const open = await chrome.tabs.query({ url: collector.urlPatterns });
+  // Exclude our own reply tab: it sits on a post page, which matches the same
+  // URL patterns, and scraping (or scrolling) that instead of a feed would be
+  // both wrong and rude.
+  const replyTabId = ownTabs.get(REPLY_TAB_KEY);
+  const open = (await chrome.tabs.query({ url: collector.urlPatterns })).filter(
+    (tab) => tab.id !== replyTabId,
+  );
   if (open.length) return open[0];
 
   const existingOwn = ownTabs.get(collector.platform);
@@ -190,6 +197,89 @@ async function collectAll({ urgent = false } = {}) {
   };
 }
 
+/* ---- replies ----------------------------------------------------------- */
+
+/**
+ * Replies live on a post's own page, not in the feed, so each one costs a
+ * page load. That is the traffic the scraping rules exist to limit, so:
+ *
+ *  - only the player asks, and only for cards it is about to show;
+ *  - one dedicated tab, which this extension opened and therefore may
+ *    navigate — a tab the user opened is never touched;
+ *  - one post at a time, with a floor between them.
+ */
+const REPLY_COOLDOWN_MS = 10_000;
+const REPLY_TAB_KEY = '__replies';
+const MAX_REPLIES = 8;
+
+let lastReplyRun = 0;
+let replyInFlight = false;
+
+/** Our own tab for post pages, created on first use and reused after. */
+async function replyTab(url) {
+  const existing = ownTabs.get(REPLY_TAB_KEY);
+
+  if (existing) {
+    try {
+      await chrome.tabs.get(existing);
+      await chrome.tabs.update(existing, { url });
+      await waitForLoad(existing);
+      return existing;
+    } catch {
+      ownTabs.delete(REPLY_TAB_KEY);
+    }
+  }
+
+  const tab = await chrome.tabs.create({ url, pinned: true, active: false });
+  ownTabs.set(REPLY_TAB_KEY, tab.id);
+  await waitForLoad(tab.id);
+  return tab.id;
+}
+
+/**
+ * Fetch and attach replies for one queued item.
+ * @returns {Promise<{attached: number, reason?: string}>}
+ */
+async function collectRepliesFor(itemId) {
+  if (!playerIsWatching()) return { attached: 0, reason: 'player not watching' };
+  if (replyInFlight) return { attached: 0, reason: 'busy' };
+  if (Date.now() - lastReplyRun < REPLY_COOLDOWN_MS) return { attached: 0, reason: 'cooling down' };
+
+  const item = (await queue.all()).find((queued) => queued.id === itemId);
+  if (!item) return { attached: 0, reason: 'not queued' };
+  if (item.repliesFetchedAt) return { attached: 0, reason: 'already fetched' };
+  if (!item.originalUrl) return { attached: 0, reason: 'no post url' };
+
+  const collector = collectors[item.platform]?.();
+  if (!collector?.supportsReplies) return { attached: 0, reason: 'replies unsupported' };
+
+  replyInFlight = true;
+  lastReplyRun = Date.now();
+
+  try {
+    const tabId = await replyTab(item.originalUrl);
+    // Let the thread render before reading it.
+    await new Promise((resolve) => setTimeout(resolve, randomDelay()));
+
+    // The player may have stopped watching during the page load.
+    if (!playerIsWatching()) return { attached: 0, reason: 'player not watching' };
+
+    collector.bindTo(tabId);
+    const replies = await collector.extractReplies(MAX_REPLIES);
+
+    // Record the attempt either way, so a post with no replies is not
+    // fetched again on every pass.
+    await queue.updateItem(item.id, { replies, repliesFetchedAt: Date.now() });
+    return { attached: replies.length };
+  } catch (error) {
+    console.warn(`[${item.platform}] replies failed for ${item.id}:`, error.message);
+    await queue.updateItem(item.id, { repliesFetchedAt: Date.now() });
+    return { attached: 0, reason: error.message };
+  } finally {
+    replyInFlight = false;
+  }
+}
+
 /** Below this many unplayed items, go and scroll rather than wait. */
 const URGENT_BELOW = 5;
 
@@ -218,6 +308,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
       sendResponse({ ok: true });
       return false;
+
+    case 'REQUEST_REPLIES':
+      collectRepliesFor(message.id).then((result) => sendResponse({ ok: true, ...result }));
+      return true;
 
     case 'REQUEST_MORE_CONTENT': {
       // Async reply: returning true keeps the channel open.

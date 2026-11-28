@@ -133,6 +133,12 @@ rebuilds each injected function from source to catch exactly that.
 - **Be gentle.** Randomized 1500–3000 ms delays between scrolls, a per-platform cooldown, and no
   collection at all unless the player tab is open *and* visible. Never scrape in a loop. When you
   add a path that can be triggered repeatedly, give it its own floor — "urgent" is not "unlimited".
+- **Never navigate a tab the user opened.** Idiotbox navigates only tabs it opened itself (see
+  `replyTab` in the service worker). Someone's open x.com tab is theirs, not a scraping surface.
+  And remember a tab Idiotbox parked on a post page still matches that platform's URL patterns,
+  so it must be excluded from collector tab lookups.
+- **A page load per post is expensive.** Fetch replies only for cards about to be shown, one at a
+  time, and record the attempt so a post with none is not retried forever.
 - Emit items through `makeItem()` from `src/core/schema.js` and validate before queueing.
 - Prefer dropping a post to queueing a broken one. X serves timeline video as `blob:` URLs that
   are useless outside that page, so `normalizeXPost` falls back to the poster image — that kind of

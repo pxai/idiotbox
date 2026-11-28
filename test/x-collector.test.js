@@ -1,7 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isValidItem } from '../src/core/schema.js';
-import { normalizeXPost, statusIdFrom, XCollector } from '../src/collectors/x-collector.js';
+import {
+  normalizeXPost,
+  normalizeXReply,
+  statusIdFrom,
+  XCollector,
+} from '../src/collectors/x-collector.js';
 
 const raw = {
   permalink: 'https://x.com/ada/status/1892347928374',
@@ -100,4 +105,35 @@ test('injected page functions are self-contained (no module references)', () => 
     const rebuilt = new Function(`return (${fn.toString()})`)();
     assert.equal(typeof rebuilt, 'function');
   }
+});
+
+test('a reply normalizes to author and text', () => {
+  const reply = normalizeXReply({
+    text: '  good thread  ',
+    name: 'Grace Hopper',
+    handle: '@grace',
+    avatarUrl: 'https://pbs.twimg.com/profile_images/2.jpg',
+  });
+  assert.equal(reply.text, 'good thread');
+  assert.equal(reply.author.name, 'Grace Hopper');
+  assert.equal(reply.author.handle, '@grace');
+});
+
+test('an empty reply is dropped', () => {
+  assert.equal(normalizeXReply({ text: '   ', name: 'A' }), null);
+  assert.equal(normalizeXReply({}), null);
+  assert.equal(normalizeXReply(null), null);
+});
+
+test('a reply with no author still renders', () => {
+  const reply = normalizeXReply({ text: 'anonymous enough' });
+  assert.equal(reply.author.name, '');
+  assert.equal(reply.author.handle, '');
+  assert.equal(reply.author.avatarUrl, null);
+});
+
+test('XCollector declares reply support and keeps it self-contained', () => {
+  const collector = new XCollector();
+  assert.equal(collector.supportsReplies, true);
+  assert.equal(typeof new Function(`return (${collector.page.extractReplies.toString()})`)(), 'function');
 });

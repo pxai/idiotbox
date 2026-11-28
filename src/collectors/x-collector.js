@@ -61,6 +61,57 @@ function extractVisibleItems() {
   return posts;
 }
 
+/**
+ * Injected, on a post page (`/<handle>/status/<id>`).
+ *
+ * The replies are the same `article[data-testid="tweet"]` elements as a
+ * timeline, minus the first one, which is the post itself.
+ */
+function extractReplies() {
+  const articles = [...document.querySelectorAll('article[data-testid="tweet"]')];
+  const replies = [];
+
+  // Skip index 0: that is the post being replied to.
+  for (const article of articles.slice(1)) {
+    try {
+      if (article.querySelector('[data-testid="placementTracking"]')) continue;
+
+      const textEl = article.querySelector('[data-testid="tweetText"]');
+      if (!textEl) continue;
+
+      const nameEl = article.querySelector('[data-testid="User-Name"]');
+      const nameLines = nameEl ? nameEl.innerText.split('\n').filter(Boolean) : [];
+      const avatarEl = article.querySelector('[data-testid="Tweet-User-Avatar"] img');
+
+      replies.push({
+        text: textEl.innerText,
+        name: nameLines[0] || '',
+        handle: nameLines.find((line) => line.startsWith('@')) || '',
+        avatarUrl: avatarEl ? avatarEl.src : null,
+      });
+    } catch {
+      // One malformed reply must not kill the rest.
+    }
+  }
+
+  return replies;
+}
+
+/** Raw scraped reply → the shape the player's rails render. Pure. */
+export function normalizeXReply(raw) {
+  const text = (raw?.text ?? '').trim();
+  if (!text) return null;
+
+  return {
+    author: {
+      name: raw.name ?? '',
+      handle: raw.handle ?? '',
+      avatarUrl: raw.avatarUrl ?? null,
+    },
+    text,
+  };
+}
+
 /** Status id out of a permalink; this is what makes ids stable for dedup. */
 export function statusIdFrom(permalink) {
   const match = /\/status\/(\d+)/.exec(permalink ?? '');
@@ -115,11 +166,15 @@ export class XCollector extends BaseCollector {
       platform: 'x',
       urlPatterns: X_URL_PATTERNS,
       openUrl: 'https://x.com/home',
-      page: { isLoggedIn, extractVisibleItems },
+      page: { isLoggedIn, extractVisibleItems, extractReplies },
     });
   }
 
   normalize(raw, now = Date.now()) {
     return normalizeXPost(raw, now);
+  }
+
+  normalizeReply(raw) {
+    return normalizeXReply(raw);
   }
 }

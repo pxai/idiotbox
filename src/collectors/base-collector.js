@@ -60,6 +60,20 @@ export class BaseCollector {
     throw new Error(`${this.constructor.name} must implement normalize()`);
   }
 
+  /**
+   * Map one raw scraped reply to `{ author, text }`, or null to drop it.
+   * Only needed by collectors that provide `page.extractReplies`.
+   */
+  // eslint-disable-next-line no-unused-vars
+  normalizeReply(raw) {
+    return null;
+  }
+
+  /** Can this collector read a post's replies at all? */
+  get supportsReplies() {
+    return typeof this.page.extractReplies === 'function';
+  }
+
   /** Run one of the self-contained page functions in a tab. */
   async #inject(func) {
     const [result] = await chrome.scripting.executeScript({ target: { tabId: this.tabId }, func });
@@ -103,6 +117,32 @@ export class BaseCollector {
     }
 
     return items;
+  }
+
+  /**
+   * Read the replies on a post page the tab is already showing.
+   * One bad reply never takes the rest down with it.
+   *
+   * @param {number} [limit] stop after this many usable replies
+   * @returns {Promise<Array<{author: object, text: string}>>}
+   */
+  async extractReplies(limit = 8) {
+    if (!this.supportsReplies) return [];
+
+    const raw = (await this.#inject(this.page.extractReplies)) ?? [];
+    const replies = [];
+
+    for (const entry of raw) {
+      try {
+        const reply = this.normalizeReply(entry);
+        if (reply?.text) replies.push(reply);
+        if (replies.length >= limit) break;
+      } catch (error) {
+        console.warn(`[${this.platform}] failed to parse a reply:`, error.message);
+      }
+    }
+
+    return replies;
   }
 
   /** Scroll the feed, wait for it to settle, then scrape again. */

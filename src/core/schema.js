@@ -29,6 +29,7 @@ export function makeItem({
   text = '',
   media = [],
   replies = [],
+  repliesFetchedAt = null,
   publishedAt = null,
   originalUrl = '',
   collectedAt = Date.now(),
@@ -56,6 +57,9 @@ export function makeItem({
       },
       text: reply.text ?? '',
     })),
+    // When replies were last looked for. Stops a post with no replies being
+    // fetched again on every pass.
+    repliesFetchedAt,
     publishedAt,
     originalUrl,
     collectedAt,

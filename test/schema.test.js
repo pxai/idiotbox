@@ -118,3 +118,8 @@ test('usableReplies tolerates items with no replies', () => {
   assert.deepEqual(usableReplies(makeItem(base)), []);
   assert.deepEqual(usableReplies(null), []);
 });
+
+test('repliesFetchedAt defaults to null and round-trips', () => {
+  assert.equal(makeItem(base).repliesFetchedAt, null);
+  assert.equal(makeItem({ ...base, repliesFetchedAt: 42 }).repliesFetchedAt, 42);
+});

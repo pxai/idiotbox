@@ -207,26 +207,31 @@ yours without a rebuild, and gives the Milestone 6 work somewhere to put its cho
 
 ## Milestone 8 — Actually collect replies
 
-The centre/rails layout is built and the schema carries `replies`, but **no collector fills
-them**: today only the mock queue has any. Both platforms keep replies on the post's own page,
-not in the feed, so collecting them means visiting posts — which is exactly the kind of traffic
-the scraping rules exist to limit.
+Replies live on a post's own page, not in the feed, so each one costs a page load — exactly the
+traffic the scraping rules exist to limit. **X is done; Reddit is not.**
 
-- [ ] Decide the budget first: replies are worth fetching only for posts that will actually be
-      shown. Fetch for the next card or two, not for the whole queue
+- [x] The budget, decided first: only the player asks, and only for the next 2 cards
+      (`REPLY_PREFETCH_AHEAD`), never the card on screen — re-rendering it would restart its
+      dwell timer. One post at a time, with a 10 s floor between them
+- [x] One dedicated tab that Idiotbox opened and may therefore navigate; a tab the user opened
+      is never touched. It is closed with the rest when the player goes away
+- [x] That tab is excluded from the collector's own tab lookup — it sits on a post page, which
+      matches the same URL patterns, and scraping or scrolling it instead of a feed would be
+      both wrong and rude
+- [x] X: `article[data-testid="tweet"]` on `/<handle>/status/<id>`, minus the first article,
+      which is the post itself; `normalizeXReply` pure and tested
+- [x] `queue.updateItem()` attaches replies to a post already in the playlist, in place, without
+      re-collecting it; the player refreshes items it already holds rather than only appending
+- [x] `repliesFetchedAt` records the attempt, so a post with no replies is not fetched again on
+      every pass
+- [x] Degrades quietly: a failure still records the attempt, and the card plays with its rails
+      collapsed
 - [ ] Reddit: `shreddit-comment` elements on a post page — `author`, `score`, `depth`.
       Top-level only (`depth="0"`), highest scored first, capped at the rail size
-- [ ] Reddit: collect self-text (`post-body`) into `text` while on the post page, so Reddit
-      cards get a justified body rather than only a headline
-- [ ] X: replies live under `/<handle>/status/<id>`; the same `article[data-testid="tweet"]`
-      selectors apply, minus the first article, which is the post itself
-- [ ] Reuse one background tab for these visits rather than opening one per post, and keep the
-      existing randomized delay between them
-- [ ] Attach replies to the queued item in place (`chrome.storage` update), so a card already
-      queued gains its replies without being re-collected
-- [ ] Degrade quietly: a post whose replies cannot be read still plays, with its rails collapsed
-- [ ] **Verify by hand:** replies appear for live posts, and collecting them does not visibly
-      slow the channel or trip rate limiting
+- [ ] Reddit: collect self-text (`post-body`) into `text` on the same visit, so Reddit cards get
+      a justified body rather than only a headline
+- [ ] **Verify by hand:** replies appear on live X cards, the reply tab is reused rather than
+      multiplied, and collecting them does not visibly slow the channel or trip rate limiting
 
 ## Backlog (not MVP)
 
