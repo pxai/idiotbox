@@ -113,6 +113,67 @@ be a single commit. `[x]` = done and verified.
 - [ ] **Verify by hand:** with x.com and reddit.com tabs open, confirm a mixed playlist that
       alternates sources rather than playing one platform to exhaustion
 
+## Milestone 6 — Collect without a session where the site allows it
+
+Idiotbox should play whatever a platform shows the public, and only *require* a session where
+the site itself does. Today both collectors effectively assume a logged-in tab: the X collector
+refuses outright without one, and the Reddit collector is lenient but still opens a logged-in
+entry point and has never been checked against an anonymous page.
+
+**First, settle what is actually possible.** The two research tasks below gate the rest — do them
+in a Chrome **guest window** (no profile, no cookies), because the only honest answer comes from a
+real browser with no session. Known already: `https://x.com/home` answers an anonymous request
+with a 307 to the login wall.
+
+### Shared contract
+
+- [ ] Rename `isLoggedIn()` → `canCollect()` across `BaseCollector` and both collectors. It
+      already means "can this page give us a feed"; the current name says something else and
+      pushed the X collector into refusing anonymous pages it was never asked to refuse
+- [ ] Collectors report session state alongside items: `'authenticated' | 'anonymous' | 'blocked'`,
+      so the worker can tell "nothing new" from "this site wants a login"
+- [ ] Per-platform entry URL chosen by session state, so an anonymous collector never opens a
+      page that is only a login wall
+- [ ] Distinct reasons out of `collectAll()` — `needs-session`, `no-feed-found`, `blocked` —
+      instead of today's single `not logged in to <platform>` string
+- [ ] Empty-state copy per reason: "X requires signing in" reads differently from "Reddit
+      returned nothing", and the current text implies the user did something wrong
+
+### X
+
+- [ ] **Research (gates the rest):** in a guest window, record what each of these renders for an
+      anonymous visitor — `/home`, `/<handle>`, `/<handle>/status/<id>`, `/explore`, `/i/trends`.
+      Write the findings into a comment at the top of `x-collector.js` with the date, because
+      this is exactly the kind of thing that changes without notice
+- [ ] Detect the login wall explicitly (redirect to `/i/flow/login`, `[data-testid="loginButton"]`)
+      and return `blocked`, rather than an empty batch that looks like a quiet failure
+- [ ] If any anonymous surface does carry posts: add it as the anonymous entry URL, confirm the
+      existing `article[data-testid="tweet"]` selectors still apply there, and add tests for the
+      raw shape it returns
+- [ ] If nothing does: stop opening a background x.com tab when there is no session — it would
+      sit on a login page forever — and say so once in the empty state rather than retrying
+- [ ] Either way, keep the logged-in path working exactly as it does now
+
+### Reddit
+
+- [ ] **Research (gates the rest):** confirm in a guest window that `/r/popular/` renders
+      `shreddit-post` elements anonymously, and capture a fixture from that page —
+      attributes may differ from the logged-in markup (`user-logged-in` will not be there)
+- [ ] Add `test/fixtures/shreddit-posts-anonymous.json` and run the existing normalization
+      tests against it too, so the anonymous shape is covered
+- [ ] Anonymous entry URL `https://www.reddit.com/r/popular/`; keep the home feed for a session,
+      since that is the personalized one
+- [ ] Skip the age-gate and quarantine interstitials instead of stalling on them
+- [ ] Let the user pick subreddits in the popup (default `r/popular`), which also gives the
+      anonymous path something worth watching
+
+### Verification
+
+- [ ] Guest window, no sources signed in: the channel plays Reddit and says plainly why X is
+      absent
+- [ ] Normal window, both signed in: unchanged from Milestone 5
+- [ ] Reddit signed out, X signed in: a mixed playlist, with Reddit coming from `r/popular`
+
 ## Backlog (not MVP)
 
 - [ ] Settings page: dwell times, max video length, per-source weighting

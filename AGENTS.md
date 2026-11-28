@@ -14,6 +14,9 @@ Non-negotiable constraints:
 - **Zero backend.** No servers, no databases, no credential storage. Everything stays in the browser.
 - **Zero official APIs.** No X API, Reddit API or Instagram Graph API — DOM reading only.
 - **Session reuse.** Never handle passwords or tokens; rely on the user's existing Chrome session.
+- **A session is not a requirement.** Collect whatever a platform shows the public, and require a
+  login only where the site itself does. A collector that refuses an anonymous page the site would
+  have served is a bug — see Milestone 6 in `TASKS.md`.
 - **Platform-agnostic player.** Collectors normalize to the `MediaItem` schema; the player never
   learns which platform an item came from beyond a badge string.
 
