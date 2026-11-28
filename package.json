@@ -5,12 +5,19 @@
   "description": "Chrome extension that turns logged-in social feeds into a lean-back TV channel.",
   "type": "module",
   "scripts": {
-    "test": "node --test test/",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "test": "node --test",
     "check:manifest": "node scripts/check-manifest.js",
     "build": "node scripts/build.js",
-    "verify": "npm run check:manifest && npm test"
+    "verify": "npm run lint && npm test && npm run build"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "globals": "^17.14.0"
   }
 }

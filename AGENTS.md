@@ -19,12 +19,14 @@ Non-negotiable constraints:
 
 ## Stack and conventions
 
-- **Vanilla JavaScript, ES modules, no build step.** Chrome loads `src/**` as-is; `npm run build`
-  only stages files into `dist/`. Do not add a bundler, TypeScript, or a framework.
-- **Dependencies: none.** `package.json` has no `dependencies` or `devDependencies`, and should
-  stay that way. Tests use the built-in `node --test`. If you think you need a package, say why
+- **Vanilla JavaScript, ES modules, no bundler.** Chrome loads `src/**` as-is; `npm run build`
+  stages those files and zips them. Do not add a bundler, TypeScript, or a framework.
+- **Zero runtime dependencies.** `package.json` has no `dependencies` and should keep none —
+  nothing from npm ships inside the extension. The only devDependencies are ESLint and its two
+  helpers; tests use the built-in `node --test`. If you think you need another package, say why
   in the PR instead of adding it silently.
-- **Node >= 18** for the tooling.
+- **Node 22** (`.nvmrc`); **>= 20 required**. ESLint 10 cannot print its findings on Node 18 —
+  it uses `util.styleText`, so on 18 it crashes instead of reporting. Run `nvm use` first.
 - JSDoc comments on exported functions; no type checker to satisfy.
 - 2-space indent, single quotes, semicolons. No linter is configured — match the surrounding file.
 
@@ -38,6 +40,8 @@ src/core/                  schema, deduplicator, queue-manager — pure, no chro
 src/player/                the fullscreen TV UI
 src/popup/                 launcher + source toggles
 scripts/                   check-manifest.js, build.js (plain node, no deps)
+eslint.config.js           flat config
+.nvmrc                     Node version
 test/                      node:test files, named *.test.js
 ```
 
@@ -48,9 +52,10 @@ or `popup/`, where it is covered by manual checks instead.
 ## Testing
 
 ```bash
-npm test             # node --test test/
-npm run verify       # manifest check + tests — run this before you finish
-npm run build        # stage dist/
+npm run lint         # eslint .            (npm run lint:fix to autofix)
+npm test             # node --test
+npm run build        # manifest check + dist/idiotbox/ + dist/idiotbox-<ver>.zip
+npm run verify       # all three — run this before you finish
 ```
 
 What to test, and what not to:
@@ -67,11 +72,15 @@ What to test, and what not to:
 Every change ends with `npm run verify` green, plus the manual check when you touched
 `player/`, `popup/`, `background/` or a collector.
 
+Lint is not optional: `eslint.config.js` is intentionally light (correctness rules, not style),
+so a finding is almost always a real mistake. Fix it rather than disabling the rule.
+
 ### Manual check (load unpacked)
 
-1. `chrome://extensions` → Developer mode → **Load unpacked** → this folder (or `dist/`).
-2. Click the toolbar icon → **Launch Idiotbox**.
-3. For collector work: open the platform in another tab, logged in, then watch the player and
+1. `npm run build`
+2. `chrome://extensions` → Developer mode → **Load unpacked** → `dist/idiotbox/`
+3. Click the toolbar icon → **Launch Idiotbox**.
+4. For collector work: open the platform in another tab, logged in, then watch the player and
    the service worker console (`chrome://extensions` → *service worker*).
 
 ## Writing collectors
@@ -91,5 +100,6 @@ Every change ends with `npm run verify` green, plus the manual check when you to
 - Do not add a backend, analytics, telemetry, or any outbound request to a non-platform host.
 - Do not store or transmit user content anywhere outside `chrome.storage.local`.
 - Do not widen `permissions` or `host_permissions` beyond the platforms actually implemented.
-- Do not commit `dist/`.
+- Do not commit `dist/` or `node_modules/`.
+- Do not add a `dependencies` entry. New devDependencies need a reason stated in the PR.
 - Do not over-engineer: this is an MVP. Prefer one obvious function over an abstraction layer.

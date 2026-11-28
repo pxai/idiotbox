@@ -14,20 +14,30 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version-file: .nvmrc
+          cache: npm
 
-      - name: Check manifest
-        run: npm run check:manifest
+      - run: npm ci
+
+      - name: Lint
+        run: npm run lint
 
       - name: Test
         run: npm test
 
-      - name: Build
+      - name: Build extension
         run: npm run build
 
       - name: Upload unpacked extension
         uses: actions/upload-artifact@v4
         with:
           name: idiotbox-unpacked
-          path: dist/
+          path: dist/idiotbox/
+          if-no-files-found: error
+
+      - name: Upload zipped extension
+        uses: actions/upload-artifact@v4
+        with:
+          name: idiotbox-zip
+          path: dist/*.zip
           if-no-files-found: error

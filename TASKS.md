@@ -3,14 +3,20 @@
 Milestones are sequential: finish and verify one before starting the next. Each task is sized to
 be a single commit. `[x]` = done and verified.
 
-## Milestone 0 — Scaffolding ✅
+## Milestone 0 — Scaffolding & local tooling ✅
 
 - [x] `git init`, directory structure, placeholder icons
-- [x] `package.json` (zero dependencies, ESM, `node --test`)
+- [x] `package.json` (ESM, no runtime dependencies)
 - [x] `scripts/check-manifest.js` — manifest is valid MV3, referenced files exist, version matches
-- [x] `scripts/build.js` — stage `dist/`
-- [x] CI workflow: verify + build on push/PR
-- [x] `AGENTS.md`, `CLAUDE.md`, `TASKS.md`
+- [x] **`npm run build` produces an extension you can load in Chrome** —
+      `dist/idiotbox/` (Load unpacked) plus `dist/idiotbox-<version>.zip` for sharing; the build
+      runs the manifest check first and prints the chrome://extensions steps
+- [x] **Local tasks:** `npm run lint` (ESLint, flat config), `npm test` (`node --test`),
+      `npm run build`, and `npm run verify` = lint + test + build
+- [x] Node pinned to 22 via `.nvmrc` (ESLint needs >= 20; Node 18 cannot print lint findings)
+- [x] CI workflow: `npm ci` → lint → test → build, uploading the unpacked and zipped extension
+- [x] `AGENTS.md`, `CLAUDE.md`, `TASKS.md`, `README.md`
+- [ ] **Verify:** `npm run verify` green, then load `dist/idiotbox/` in Chrome and open the player
 
 ## Milestone 1 — Manifest & skeleton ✅
 
@@ -21,7 +27,8 @@ be a single commit. `[x]` = done and verified.
 - [x] `src/core/schema.js` — `makeItem()`, `validateItem()`, `primaryMediaType()` + unit tests
 - [x] Service worker: install defaults, answer `PING`
 - [x] Player shell: dark fullscreen page that confirms it can reach the worker
-- [ ] **Verify:** load unpacked, popup opens the player, toggles survive a popup reopen
+- [ ] **Verify:** `npm run build`, load `dist/idiotbox/`, popup opens the player, toggles
+      survive a popup reopen
 
 ## Milestone 2 — Player UI & mock queue
 
