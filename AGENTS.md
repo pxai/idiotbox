@@ -102,6 +102,8 @@ three a side. Rules it is easy to break:
 - **No score is not a score of zero.** A platform that gave no numbers sorts last, keeping the
   page's own order among its peers — that order is the platform's idea of relevance.
 
+- **Time a card by how much there is to read.** A one-line post and a long one are both
+  "text"; giving them the same seconds means one drags and the other leaves too early.
 - **`title` is a heading, `text` is the body.** Only the body is justified — a short headline
   stretched across a column looks broken. Reddit fills `title`; X has none and fills `text`.
 - **A rail with no replies collapses to zero width.** A card without replies must get the full
@@ -134,6 +136,14 @@ Both failures are avoided in the same place: `src/core/feeder.js` decides *what*
   showing.
 - **While you are on a post page, take everything.** Replies and self-text come back from one
   visit, because a second page load for the same post is a page load we did not need.
+- **A feed recycles its DOM.** X keeps about a screenful and drops what scrolled past, so read
+  after *every* scroll pass and keep the union. Reading once at the end of a visit brings back
+  three or four posts, which is how the channel ended up repeating.
+- **Wait for the page, do not guess at a delay.** A post page draws the post first and the
+  thread a moment later. Poll a cheap `isReady` predicate instead of sleeping, and never record
+  "nothing here" for a page that had not finished rendering — that is permanent, and wrong.
+- **Pace through `collector.pause()`.** Inline timers hide the rules about how we treat other
+  people's sites, and make the tests sit through them.
 
 ## Writing collectors
 

@@ -280,6 +280,28 @@ only from it circles.
 - [ ] **Verify by hand:** leave it running an hour. The channel should never repeat or stall, and
       the service worker log should show far fewer actions than the ceilings allow
 
+## Milestone 11 — What the first real run showed ✅
+
+Three things were wrong the moment this met a live timeline, none of which the mock could show:
+
+- [x] **Only a handful of posts, then repeats.** X renders about a screenful and *recycles* the
+      nodes behind it, so a visit that scrolled once and read what was left brought back three
+      or four posts. `scrollAndLoadMore(passes)` now harvests after every pass and keeps the
+      union; a visit is 3 passes, 5 when the queue is nearly dry
+- [x] **No replies around the post.** The worker waited a fixed 1.5–3 s after opening a post
+      page, read whatever was there — usually nothing, since X draws the post first and the
+      thread a moment later — and recorded `repliesFetchedAt`, so the card stayed bare for
+      good. Collectors now expose `isReady` and the worker polls it for up to 12 s; a page that
+      never renders is retried on a later pass, up to 3 attempts
+- [x] **Every text card held the stage for the same 8 s**, so a one-line post dragged and a long
+      one left before you had finished. Dwell is now reading time: ~160 wpm, floor 6 s, cap 24 s,
+      title included. A captioned image gets the longer of looking and reading
+- [x] `pause()` is a named seam on the collector rather than inline timers, so the delays that
+      decide how we treat someone else's site are in one place — and the suite no longer sits
+      through them (6.4 s → 0.14 s)
+- [ ] **Verify by hand:** a live run should fill past 20 posts in the first couple of minutes,
+      and cards should gain replies as the feeder reaches them
+
 ## Backlog (not MVP)
 
 - [ ] Instagram collector (re-add `https://www.instagram.com/*` to `host_permissions` with it)

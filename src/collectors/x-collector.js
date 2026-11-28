@@ -101,6 +101,17 @@ function extractVisibleItems() {
   return posts;
 }
 
+/**
+ * Injected, on a post page: have the replies rendered yet?
+ *
+ * More than one article means the page has drawn something beyond the post
+ * itself. X renders the post first and the thread a moment later, so asking
+ * too early reads an empty thread.
+ */
+function isReady() {
+  return document.querySelectorAll('article[data-testid="tweet"]').length > 1;
+}
+
 /** Injected, on the trending page: every trend cell's text. */
 function extractTopics() {
   const cells = document.querySelectorAll('[data-testid="trend"]');
@@ -252,7 +263,7 @@ export class XCollector extends BaseCollector {
       platform: 'x',
       urlPatterns: X_URL_PATTERNS,
       openUrl: 'https://x.com/home',
-      page: { isLoggedIn, extractVisibleItems, extractReplies, extractTopics },
+      page: { isLoggedIn, extractVisibleItems, extractReplies, extractTopics, isReady },
     });
   }
 

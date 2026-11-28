@@ -93,6 +93,11 @@ function extractBody() {
   return body ? body.innerText : '';
 }
 
+/** Injected, on a post page: have the comments rendered yet? */
+function isReady() {
+  return Boolean(document.querySelector('shreddit-comment'));
+}
+
 /**
  * Injected, on a post page: top-level comments.
  *
@@ -215,7 +220,7 @@ export class RedditCollector extends BaseCollector {
       platform: 'reddit',
       urlPatterns: REDDIT_URL_PATTERNS,
       openUrl: 'https://www.reddit.com/',
-      page: { isLoggedIn, extractVisibleItems, extractReplies, extractBody },
+      page: { isLoggedIn, extractVisibleItems, extractReplies, extractBody, isReady },
     });
   }
 

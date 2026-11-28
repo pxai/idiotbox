@@ -8,14 +8,56 @@ import { primaryMediaType } from './schema.js';
 
 /** Defaults, in milliseconds. Settings will override these in a later milestone. */
 export const DEFAULT_TIMING = {
-  text: 8_000,
+  /** Floor for a card with almost no words on it. */
+  text: 6_000,
+  /** Ceiling, so one long post cannot stall the channel. */
+  textCap: 24_000,
   image: 10_000,
   gif: 10_000,
   videoCap: 60_000,
+  /**
+   * Reading speed, in words per minute. Deliberately slower than the ~250 a
+   * person manages on a page: this is read from a sofa, often in passing, and
+   * a card that leaves before you have finished is worse than one that
+   * lingers a moment.
+   */
+  wordsPerMinute: 160,
+  /** Time to notice the card and find the start of the text. */
+  settleMs: 2_000,
 };
+
+/** Words in a string, for timing purposes. */
+export function wordCount(text) {
+  if (typeof text !== 'string') return 0;
+  const words = text.trim().match(/\S+/g);
+  return words ? words.length : 0;
+}
+
+/**
+ * How long this much text needs on screen.
+ *
+ * A short phrase and a four-paragraph thread are both "text", and showing
+ * them for the same eight seconds means one drags while the other is gone
+ * before you have finished reading. Title and body both count: the title is
+ * read too.
+ */
+export function readingTimeMs(item, timing = DEFAULT_TIMING) {
+  const rules = { ...DEFAULT_TIMING, ...timing };
+  const words = wordCount(item?.title) + wordCount(item?.text);
+  const readMs = (words / rules.wordsPerMinute) * 60_000;
+  return clamp(rules.settleMs + readMs, rules.text, rules.textCap);
+}
+
+function clamp(value, min, max) {
+  return Math.min(Math.max(Math.round(value), min), max);
+}
 
 /**
  * How long should this item hold the stage?
+ *
+ * Text is timed by how much there is to read — a one-line post and a long
+ * one are both "text", and giving them the same time means one drags while
+ * the other leaves before you have finished.
  *
  * Videos return `{ waitForEnd: true, capMs }`: the player advances on the
  * `ended` event, but never waits longer than the cap (a stalled or very long
@@ -26,18 +68,22 @@ export const DEFAULT_TIMING = {
  * @returns {{waitForEnd: boolean, durationMs: number|null, capMs: number|null}}
  */
 export function dwellFor(item, timing = DEFAULT_TIMING) {
+  const rules = { ...DEFAULT_TIMING, ...timing };
   const type = primaryMediaType(item);
+  const reading = readingTimeMs(item, rules);
 
   if (type === 'video') {
-    return { waitForEnd: true, durationMs: null, capMs: timing.videoCap };
+    return { waitForEnd: true, durationMs: null, capMs: rules.videoCap };
   }
+  // A picture with a caption needs long enough for both: the base time to
+  // look at it, or the time to read it, whichever is longer.
   if (type === 'image') {
-    return { waitForEnd: false, durationMs: timing.image, capMs: null };
+    return { waitForEnd: false, durationMs: Math.max(rules.image, reading), capMs: null };
   }
   if (type === 'gif') {
-    return { waitForEnd: false, durationMs: timing.gif, capMs: null };
+    return { waitForEnd: false, durationMs: Math.max(rules.gif, reading), capMs: null };
   }
-  return { waitForEnd: false, durationMs: timing.text, capMs: null };
+  return { waitForEnd: false, durationMs: reading, capMs: null };
 }
 
 /**

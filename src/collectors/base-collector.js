@@ -24,6 +24,9 @@ import { validateItem } from '../core/schema.js';
 /** Human-ish pause between scroll actions, per the scraping rules in AGENTS.md. */
 export const SCROLL_DELAY_RANGE_MS = [1500, 3000];
 
+/** Never scroll a feed more than this many times in one visit. */
+export const MAX_SCROLL_PASSES = 5;
+
 export const randomDelay = ([min, max] = SCROLL_DELAY_RANGE_MS) =>
   min + Math.random() * (max - min);
 
@@ -156,6 +159,17 @@ export class BaseCollector {
     return result?.result;
   }
 
+  /**
+   * Human-paced wait between actions on a page.
+   *
+   * A named seam rather than an inline timer: the delays are a rule about
+   * how we treat other people's sites, so they belong somewhere a test can
+   * see them and a reader can find them.
+   */
+  async pause(ms = randomDelay()) {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
   /** @param {number} tabId */
   bindTo(tabId) {
     this.tabId = tabId;
@@ -222,9 +236,62 @@ export class BaseCollector {
   }
 
   /** Scroll the feed, wait for it to settle, then scrape again. */
-  async scrollAndLoadMore() {
-    await this.#inject(pageScrollAndWait);
-    await new Promise((resolve) => setTimeout(resolve, randomDelay()));
-    return this.extractVisibleItems();
+  /**
+   * Scroll the feed and keep everything each pass turns up.
+   *
+   * One screen of X is three or four posts, and it *recycles* its DOM nodes
+   * as you scroll: posts that scrolled off are gone, not merely out of view.
+   * So a visit that scrolls once and reads what is left brings back a
+   * handful. Harvesting after every pass is what makes a visit worth the
+   * page load — and scrolling a feed that is already open is far cheaper
+   * than opening another page.
+   *
+   * @param {number} passes how many times to scroll
+   * @returns {Promise<object[]>} everything seen across all passes, deduped
+   */
+  async scrollAndLoadMore(passes = 1) {
+    const harvest = new Map();
+    const rounds = Math.max(1, Math.min(passes, MAX_SCROLL_PASSES));
+
+    for (let pass = 0; pass < rounds; pass += 1) {
+      await this.#inject(pageScrollAndWait);
+      // Human-paced, and it also gives the feed time to render what it just
+      // fetched. Both matter.
+      await this.pause();
+
+      for (const item of await this.extractVisibleItems()) {
+        if (item?.id) harvest.set(item.id, item);
+      }
+    }
+
+    return [...harvest.values()];
+  }
+
+  /**
+   * Wait until the page has rendered what we came for.
+   *
+   * A fixed delay is a guess, and on a slow post page it is the wrong one:
+   * we read an empty thread, record it as "no replies", and never look
+   * again. Polling a cheap predicate costs nothing on the network.
+   *
+   * @returns {Promise<boolean>} false if it never became ready
+   */
+  async waitUntilReady(timeoutMs = 12_000, intervalMs = 600) {
+    if (typeof this.page.isReady !== 'function') {
+      await this.pause();
+      return true;
+    }
+
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      try {
+        if (await this.#inject(this.page.isReady)) return true;
+      } catch {
+        // Tab still navigating; try again on the next turn.
+      }
+      await this.pause(intervalMs);
+    }
+
+    return false;
   }
 }
