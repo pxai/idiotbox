@@ -174,13 +174,18 @@ body.show-hud { cursor: default; }
 
 /* ---- empty state ------------------------------------------------------ */
 
+/* Opaque and above the stage: it must never be read through a card. */
 #empty {
-  position: absolute;
+  position: fixed;
   inset: 0;
+  z-index: 2;
   display: grid;
   place-content: center;
+  align-content: center;
   text-align: center;
   gap: 0.6em;
+  padding: 4vmin;
+  background: var(--bg);
 }
 
 #empty[hidden] { display: none; }

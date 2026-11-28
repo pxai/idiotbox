@@ -36,7 +36,7 @@ Non-negotiable constraints:
 manifest.json              MV3 manifest (version must match package.json)
 src/background/            service worker: finds tabs, injects collectors, fills the queue
 src/collectors/            one reader per platform, all extending BaseCollector
-src/core/                  schema, playback, queue-manager — pure, no chrome.* access
+src/core/                  schema, playback, queue-manager, deduplicator — pure, no chrome.*
 src/player/                the fullscreen TV UI
 src/popup/                 launcher + source toggles
 src/storage.js             the ONLY module that touches chrome.storage.local
@@ -109,8 +109,9 @@ rebuilds each injected function from source to catch exactly that.
   Never generated utility classes (`.css-1dbjc4n`) — they change weekly.
 - **Wrap each post's parse in try/catch** so one promoted/ad/malformed post cannot kill a batch.
   Log and skip; return the posts that did parse.
-- **Be gentle.** Randomized 1500–3000 ms delays between scrolls, and stop collecting when the
-  player tab is closed or inactive. Never scrape in a loop.
+- **Be gentle.** Randomized 1500–3000 ms delays between scrolls, a per-platform cooldown, and no
+  collection at all unless the player tab is open *and* visible. Never scrape in a loop. When you
+  add a path that can be triggered repeatedly, give it its own floor — "urgent" is not "unlimited".
 - Emit items through `makeItem()` from `src/core/schema.js` and validate before queueing.
 - Prefer dropping a post to queueing a broken one. X serves timeline video as `blob:` URLs that
   are useless outside that page, so `normalizeXPost` falls back to the poster image — that kind of
