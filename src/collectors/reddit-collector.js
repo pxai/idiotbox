@@ -89,8 +89,10 @@ export function normalizeRedditPost(raw, now = Date.now()) {
     media.push({ type: 'image', url: raw.thumbnail, aspectRatio: null });
   }
 
-  const text = (raw.title ?? '').trim();
-  if (!text && !media.length) return null;
+  // Reddit gives a real headline, so it goes in `title` and the player renders
+  // it as one. Self-text is not collected yet — see TASKS.md.
+  const title = (raw.title ?? '').trim();
+  if (!title && !media.length) return null;
 
   return makeItem({
     id: `reddit_${id}`,
@@ -102,7 +104,8 @@ export function normalizeRedditPost(raw, now = Date.now()) {
       handle: raw.author ? `u/${raw.author}` : '',
       avatarUrl: null,
     },
-    text,
+    title,
+    text: '',
     media,
     publishedAt: raw.createdAt ?? null,
     originalUrl: permalink,

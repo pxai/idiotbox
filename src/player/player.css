@@ -31,23 +31,59 @@ body.show-hud { cursor: default; }
 
 /* ---- crossfade layers ------------------------------------------------- */
 
+/*
+ * Content in the middle, replies in the rails either side. A rail with
+ * nothing in it collapses to zero, so a card without replies — or with the
+ * rails turned off — gets the full width instead of a gap where they were.
+ */
 .layer {
   position: absolute;
   inset: 0;
   display: grid;
-  grid-template-columns: 1fr minmax(22rem, 30%);
+  grid-template-columns: var(--rail-left, 0) minmax(0, 1fr) var(--rail-right, 0);
+  gap: 0;
+  align-items: center;
   opacity: 0;
   transition: opacity var(--fade) ease-in-out;
   pointer-events: none;
 }
+
+.layer.has-left { --rail-left: clamp(14rem, 21%, 26rem); }
+.layer.has-right { --rail-right: clamp(14rem, 21%, 26rem); }
 
 .layer.is-active {
   opacity: 1;
   pointer-events: auto;
 }
 
-/* A text-only card has no media pane, so it gets the whole screen. */
-.layer.is-text { grid-template-columns: 1fr; }
+/* ---- centre stage ----------------------------------------------------- */
+
+.content {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: clamp(0.8rem, 1.6vh, 1.6rem);
+  height: 100%;
+  min-width: 0;
+  /* Horizontal padding doubles as the TV safe area. */
+  padding: clamp(1.5rem, 4vh, 3.5rem) clamp(2rem, 4vw, 5rem) clamp(3.5rem, 7vh, 5rem);
+}
+
+/* No media: the text takes the space the picture would have had. */
+.layer.is-text .content { grid-template-rows: auto minmax(0, 1fr) auto; }
+
+.content-body {
+  display: grid;
+  align-content: center;
+  gap: clamp(0.6rem, 1.4vh, 1.2rem);
+  min-height: 0;
+  /* Cap the measure at roughly 45-50 characters. Justified text across a
+     full-width TV screen opens rivers of whitespace and is miserable to read
+     from a sofa. Tied to --text-size, not `ch`: `ch` resolves against the
+     root font size here, which is a fraction of the card's type. */
+  width: 100%;
+  max-width: calc(var(--text-size) * 23);
+  margin-inline: auto;
+}
 
 /* ---- media ------------------------------------------------------------ */
 
@@ -55,8 +91,10 @@ body.show-hud { cursor: default; }
    otherwise `height: 100%` resolves to auto and tall media overflows. */
 .media {
   position: relative;
+  min-height: 0;
   overflow: hidden;
   background: #000;
+  border-radius: 10px;
 }
 
 /* Fill the pane and letterbox: small media still scales up to TV size,
@@ -86,26 +124,7 @@ body.show-hud { cursor: default; }
   .layer { transition: none; }
 }
 
-/* ---- side panel ------------------------------------------------------- */
-
-.panel {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 1.4em;
-  padding: 4vmin 4vmin 7vmin;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.03));
-  min-width: 0;
-}
-
-.layer.is-text .panel {
-  justify-content: center;
-  align-items: center;
-  text-align: center;
-  margin: 0 auto;
-  background: none;
-  max-width: min(60ch, 80vw);
-}
+/* ---- author, title, body ---------------------------------------------- */
 
 .author {
   display: flex;
@@ -137,15 +156,80 @@ body.show-hud { cursor: default; }
   color: var(--muted);
 }
 
+/* A headline the platform gave the post. Never justified: a short heading
+   stretched across a column looks broken. */
+.post-title {
+  margin: 0;
+  font-size: calc(var(--text-size) * 1.05);
+  font-weight: 650;
+  line-height: 1.2;
+  text-align: left;
+  text-wrap: balance;
+}
+
 .post-text {
   font-size: var(--text-size);
-  line-height: 1.35;
+  line-height: 1.4;
   font-weight: 450;
   margin: 0;
   /* Long posts clamp instead of overflowing the stage. */
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 9;
+  overflow: hidden;
+}
+
+/* Justified body, with hyphenation so the rivers stay narrow. */
+.content.justify-body .post-text {
+  text-align: justify;
+  text-justify: inter-word;
+  hyphens: auto;
+}
+
+/* A card with media gives the text less room, so it clamps sooner. */
+.layer:not(.is-text) .post-text { -webkit-line-clamp: 5; }
+
+/* ---- reply rails ------------------------------------------------------ */
+
+.rail {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(0.7rem, 1.6vh, 1.4rem);
+  height: 100%;
+  min-width: 0;
+  padding: clamp(1.5rem, 4vh, 3.5rem) clamp(1rem, 1.8vw, 2rem) clamp(3.5rem, 7vh, 5rem);
+  overflow: hidden;
+}
+
+.reply {
+  padding: clamp(0.7rem, 1.4vh, 1.1rem) clamp(0.8rem, 1.2vw, 1.2rem);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.045);
+  /* The conversation is secondary: readable, never competing with the post. */
+  font-size: calc(var(--text-size) * 0.5);
+  line-height: 1.35;
+  color: #d4d4d4;
+}
+
+.rail-left .reply { border-left: 2px solid rgba(255, 255, 255, 0.12); }
+.rail-right .reply { border-right: 2px solid rgba(255, 255, 255, 0.12); }
+
+.reply-author {
+  margin-bottom: 0.35em;
+  color: var(--muted);
+  font-size: 0.82em;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.reply-text {
+  margin: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
   overflow: hidden;
 }
 
