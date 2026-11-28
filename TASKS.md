@@ -75,16 +75,24 @@ be a single commit. `[x]` = done and verified.
 - [ ] **Verify by hand:** load the built extension, open a logged-in x.com tab, launch the player,
       confirm real tweets play and that promoted posts never appear
 
-## Milestone 4 — Deduplication & auto-refill
+## Milestone 4 — Deduplication & auto-refill ✅
 
-- [ ] `src/core/deduplicator.js` — rolling window of the last 1000 seen IDs, `filterNew()`,
-      persisted to `chrome.storage.local` + unit tests (window eviction, repeat IDs)
-- [ ] Wire dedup between collection and `enqueue`
-- [ ] Auto-refill when unplayed items `< 5`: trigger `scrollAndLoadMore()` with 1500–3000 ms
-      randomized delays
-- [ ] Pause all collection when the player tab is closed or hidden; resume when it returns
-- [ ] Graceful empty state: a card explaining what to do when nothing can be collected
-- [ ] **Verify:** by hand, the channel runs unattended for ~10 minutes without repeats or stalls
+- [x] `src/core/deduplicator.js` — rolling window of the last 1000 seen ids,
+      `filterNew()` / `markSeen()` / `filterAndMark()`, injected storage + 16 unit tests
+      (eviction, repeats within a batch, corrupted storage, re-entry after eviction)
+- [x] Dedup sits between collection and `enqueue`; ids are recorded even when the queue
+      rejects an item, so it is not re-parsed on every pass
+- [x] Auto-refill: the player sends how many items remain, and below 5 the worker scrolls
+      for more instead of settling for what is on screen
+- [x] Scroll pacing kept: randomized 1500–3000 ms, a 20 s per-platform cooldown, and 8 s even
+      when urgent — an empty feed must not mean a scrape per card advance
+- [x] Collection pauses when the player tab is hidden or closed (`PLAYER_READY` /
+      `PLAYER_VISIBILITY` / `PLAYER_CLOSED`), and is re-checked before the slow scroll step
+- [x] Background tabs Idiotbox opened are closed again when the player goes away
+- [x] Empty state explains what to do per reason (not signed in, no sources, not watching)
+      and retries every 30 s; it is now an opaque layer, so it can never be read through a card
+- [ ] **Verify by hand:** leave the channel running ~10 minutes against a live feed; no repeats,
+      no stalls, and collection stops when you switch away from the tab
 
 ## Milestone 5 — Second platform (Reddit)
 

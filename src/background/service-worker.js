@@ -8,6 +8,7 @@
  */
 import { XCollector } from '../collectors/x-collector.js';
 import { createQueueManager } from '../core/queue-manager.js';
+import { createDeduplicator } from '../core/deduplicator.js';
 import { chromeStorage } from '../storage.js';
 
 const DEFAULT_SOURCES = { x: true, reddit: false, instagram: false };
@@ -15,14 +16,41 @@ const DEFAULT_SOURCES = { x: true, reddit: false, instagram: false };
 /** Don't hammer a site: at most one collection run per platform per window. */
 const COOLDOWN_MS = 20_000;
 
+/**
+ * A nearly-dry player may ask sooner, but not without limit — otherwise an
+ * empty feed means a scrape on every card advance.
+ */
+const URGENT_COOLDOWN_MS = 8_000;
+
 const collectors = { x: () => new XCollector() };
 const queue = createQueueManager(chromeStorage);
+const dedup = createDeduplicator(chromeStorage);
 
 /** platform -> timestamp of the last run, in memory only. */
 const lastRun = new Map();
 
 /** Tabs this extension opened itself, so it can reuse rather than pile up. */
 const ownTabs = new Map();
+
+/**
+ * The player tab, and whether it is actually on screen. Collection only
+ * happens for a watching player: no player, no scraping.
+ */
+const player = { tabId: null, visible: false };
+
+const playerIsWatching = () => player.tabId !== null && player.visible;
+
+/** Close background tabs we opened; the user never asked for them. */
+async function closeOwnTabs() {
+  for (const [platform, tabId] of ownTabs) {
+    ownTabs.delete(platform);
+    try {
+      await chrome.tabs.remove(tabId);
+    } catch {
+      // already gone
+    }
+  }
+}
 
 chrome.runtime.onInstalled.addListener(async () => {
   const sources = await chromeStorage.get('sources');
@@ -31,6 +59,12 @@ chrome.runtime.onInstalled.addListener(async () => {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   for (const [platform, id] of ownTabs) if (id === tabId) ownTabs.delete(platform);
+
+  if (tabId === player.tabId) {
+    player.tabId = null;
+    player.visible = false;
+    closeOwnTabs();
+  }
 });
 
 /** Wait for a freshly opened tab to finish loading. */
@@ -79,12 +113,31 @@ async function findOrOpenTab(collector) {
 /**
  * @returns {Promise<{added: number, reason?: string}>}
  */
-async function collectFrom(platform) {
+/** Filter against the seen window, queue what is left, record it. */
+async function enqueueFresh(items) {
+  const fresh = await dedup.filterNew(items);
+  if (!fresh.length) return 0;
+
+  const result = await queue.append(fresh);
+  // Record everything we filtered, not just what queued: an item rejected by
+  // validation should not be re-parsed on every pass.
+  await dedup.markSeen(fresh);
+  return result.added;
+}
+
+/**
+ * @param {string} platform
+ * @param {{urgent?: boolean}} [options] urgent = the player is nearly dry, so
+ *   scroll for more instead of settling for what is already on screen.
+ */
+async function collectFrom(platform, { urgent = false } = {}) {
   const makeCollector = collectors[platform];
   if (!makeCollector) return { added: 0, reason: 'no collector' };
 
   const since = Date.now() - (lastRun.get(platform) ?? 0);
-  if (since < COOLDOWN_MS) return { added: 0, reason: 'cooling down' };
+  if (since < (urgent ? URGENT_COOLDOWN_MS : COOLDOWN_MS)) {
+    return { added: 0, reason: 'cooling down' };
+  }
   lastRun.set(platform, Date.now());
 
   const collector = makeCollector();
@@ -97,45 +150,73 @@ async function collectFrom(platform) {
       return { added: 0, reason: `not logged in to ${platform}` };
     }
 
-    let items = await collector.extractVisibleItems();
-    let result = await queue.append(items);
+    let added = await enqueueFresh(await collector.extractVisibleItems());
 
-    // Everything on screen was already queued, so go get more.
-    if (result.added === 0) {
-      items = await collector.scrollAndLoadMore();
-      result = await queue.append(items);
+    // Scroll when the visible feed gave nothing new, or when the player is
+    // nearly dry and needs more than what happens to be on screen.
+    if (added === 0 || urgent) {
+      // The slow path: skip it if the player stopped watching meanwhile.
+      if (!playerIsWatching()) return { added, reason: 'player not watching' };
+      added += await enqueueFresh(await collector.scrollAndLoadMore());
     }
 
-    return { added: result.added };
+    return { added };
   } catch (error) {
     console.warn(`[${platform}] collection failed:`, error.message);
     return { added: 0, reason: error.message };
   }
 }
 
-async function collectAll() {
+async function collectAll({ urgent = false } = {}) {
+  if (!playerIsWatching()) return { added: 0, reasons: ['player not watching'] };
+
   const sources = { ...DEFAULT_SOURCES, ...(await chromeStorage.get('sources', {})) };
   const enabled = Object.keys(sources).filter((p) => sources[p] && collectors[p]);
 
   if (!enabled.length) return { added: 0, reasons: ['no sources enabled'] };
 
-  const results = await Promise.all(enabled.map(collectFrom));
+  const results = await Promise.all(enabled.map((p) => collectFrom(p, { urgent })));
   return {
     added: results.reduce((sum, r) => sum + r.added, 0),
     reasons: results.map((r) => r.reason).filter(Boolean),
   };
 }
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+/** Below this many unplayed items, go and scroll rather than wait. */
+const URGENT_BELOW = 5;
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   switch (message?.type) {
     case 'PING':
       sendResponse({ ok: true });
       return false;
 
-    case 'REQUEST_MORE_CONTENT':
+    case 'PLAYER_READY':
+      player.tabId = sender.tab?.id ?? null;
+      player.visible = true;
+      sendResponse({ ok: true });
+      return false;
+
+    case 'PLAYER_VISIBILITY':
+      if (sender.tab?.id === player.tabId) player.visible = Boolean(message.visible);
+      sendResponse({ ok: true });
+      return false;
+
+    case 'PLAYER_CLOSED':
+      if (sender.tab?.id === player.tabId) {
+        player.tabId = null;
+        player.visible = false;
+        closeOwnTabs();
+      }
+      sendResponse({ ok: true });
+      return false;
+
+    case 'REQUEST_MORE_CONTENT': {
       // Async reply: returning true keeps the channel open.
-      collectAll().then((result) => sendResponse({ ok: true, ...result }));
+      const urgent = (message.remaining ?? 0) < URGENT_BELOW;
+      collectAll({ urgent }).then((result) => sendResponse({ ok: true, ...result }));
       return true;
+    }
 
     default:
       return false;

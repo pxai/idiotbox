@@ -15,6 +15,8 @@ import { chromeStorage } from '../storage.js';
 import { MOCK_QUEUE } from './mock-queue.js';
 
 const HUD_IDLE_MS = 3_000;
+/** While the queue is empty, keep asking at this interval. */
+const EMPTY_RETRY_MS = 30_000;
 const USE_MOCK = new URLSearchParams(location.search).has('mock');
 
 const stage = document.getElementById('stage');
@@ -42,6 +44,7 @@ const state = {
   frame: null,
   hudTimer: null,
   refillPending: false,
+  emptyRetry: null,
 };
 
 /* ---- rendering -------------------------------------------------------- */
@@ -293,7 +296,8 @@ async function requestMore() {
   if (USE_MOCK || state.refillPending) return;
   state.refillPending = true;
   try {
-    const reply = await chrome.runtime.sendMessage({ type: 'REQUEST_MORE_CONTENT' });
+    const remaining = Math.max(0, queue.length - (state.index + 1));
+    const reply = await chrome.runtime.sendMessage({ type: 'REQUEST_MORE_CONTENT', remaining });
     if (reply?.reasons?.length) console.info('[idiotbox] collector:', reply.reasons.join('; '));
     if (!reply?.added) showEmptyIfIdle(reply);
   } catch (error) {
@@ -303,17 +307,56 @@ async function requestMore() {
   }
 }
 
+const EMPTY_HINTS = {
+  'not logged in to x': 'Open x.com in another tab and sign in, then leave it open.',
+  'no sources enabled': 'No sources are turned on. Open the Idiotbox popup and enable one.',
+  'player not watching': 'Keep this tab visible — Idiotbox only collects while you are watching.',
+};
+
 function showEmptyIfIdle(reply) {
   if (queue.length) return;
+
   emptyEl.hidden = false;
   const reason = reply?.reasons?.[0];
-  if (reason) document.getElementById('empty-hint').textContent = reason;
+  if (reason) {
+    document.getElementById('empty-hint').textContent =
+      EMPTY_HINTS[reason] ?? `Nothing collected yet (${reason}).`;
+  }
+
+  // Keep trying: the user may sign in, or open a feed, while this sits here.
+  if (!USE_MOCK && !state.emptyRetry) {
+    state.emptyRetry = setInterval(() => {
+      if (queue.length) {
+        clearInterval(state.emptyRetry);
+        state.emptyRetry = null;
+        return;
+      }
+      requestMore();
+    }, EMPTY_RETRY_MS);
+  }
 }
 
 /* ---- start ------------------------------------------------------------ */
 
+/** Let the worker know whether anybody is actually watching. */
+function reportPresence() {
+  if (USE_MOCK) return;
+  chrome.runtime.sendMessage({ type: 'PLAYER_READY' }).catch(() => {});
+
+  document.addEventListener('visibilitychange', () => {
+    chrome.runtime
+      .sendMessage({ type: 'PLAYER_VISIBILITY', visible: !document.hidden })
+      .catch(() => {});
+  });
+
+  window.addEventListener('pagehide', () => {
+    chrome.runtime.sendMessage({ type: 'PLAYER_CLOSED' }).catch(() => {});
+  });
+}
+
 async function main() {
   mutedFlag.hidden = !state.muted;
+  reportPresence();
 
   const initial = USE_MOCK ? MOCK_QUEUE : await queueManager.all();
   mergeIntoQueue(initial);
