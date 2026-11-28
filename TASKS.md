@@ -302,6 +302,19 @@ Three things were wrong the moment this met a live timeline, none of which the m
 - [ ] **Verify by hand:** a live run should fill past 20 posts in the first couple of minutes,
       and cards should gain replies as the feeder reaches them
 
+## Milestone 12 — The logo ✅
+
+- [x] `icons/app-logo.svg` tidied (Inkscape metadata out, `fill="currentColor"` in) and made the
+      single source for everything else
+- [x] `npm run build:logo` generates `src/player/app-logo.js`; the popup header and the empty
+      screen both draw it, each in its own colour
+- [x] `node scripts/build-app-icons.js` renders `icons/icon-{16,32,48,128}.png` — the logo
+      reversed out of a pink tile, because the bare artwork is unreadable at 16px. Needs
+      ImageMagick, so it stays out of `npm run build`
+- [x] A test fails if the SVG and the generated module drift apart
+- [x] `?empty` now works outside the extension — the player no longer assumes `chrome.*` exists,
+      which is what the dev flags are for
+
 ## Backlog (not MVP)
 
 - [ ] Instagram collector (re-add `https://www.instagram.com/*` to `host_permissions` with it)

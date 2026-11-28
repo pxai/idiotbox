@@ -459,3 +459,23 @@ kbd {
   width: 0;
   background: var(--accent);
 }
+
+/* ---- the logo ---------------------------------------------------------- */
+
+.app-logo {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/*
+ * On the empty screen the logo is the only thing with any weight, so it
+ * carries the top half rather than sitting as a small mark above the text.
+ */
+.empty-logo {
+  display: block;
+  width: clamp(72px, 9vw, 132px);
+  height: clamp(72px, 9vw, 132px);
+  margin: 0 auto 0.6em;
+  color: var(--accent);
+}
