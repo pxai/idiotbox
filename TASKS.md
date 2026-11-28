@@ -94,18 +94,28 @@ be a single commit. `[x]` = done and verified.
 - [ ] **Verify by hand:** leave the channel running ~10 minutes against a live feed; no repeats,
       no stalls, and collection stops when you switch away from the tab
 
-## Milestone 5 — Second platform (Reddit)
+## Milestone 5 — Second platform (Reddit) ✅
 
-- [ ] `src/collectors/reddit-collector.js` — parse `shreddit-post` attributes
-      (`post-title`, `author`, `permalink`, `content-href`, `created-timestamp`)
-- [ ] Interleave platforms in the queue instead of draining one source at a time
-- [ ] Platform badge styling per source in the player
-- [ ] Parse test against a trimmed `shreddit-post` fixture
-- [ ] **Verify:** by hand, a mixed X + Reddit playlist
+- [x] `src/collectors/reddit-collector.js` — reads `shreddit-post` attributes (`post-title`,
+      `author`, `subreddit-prefixed-name`, `permalink`, `content-href`, `post-type`,
+      `created-timestamp`); promoted posts skipped
+- [x] `normalizeRedditPost()` pure and tested against `test/fixtures/shreddit-posts.json`:
+      text, image, gif, link and v.redd.it video shapes
+- [x] v.redd.it video falls back to the thumbnail — DASH/HLS will not play in a plain `<video>`
+      and bundling a player is not worth it
+- [x] `src/core/playlist.js` — `interleave()` round-robins each platform's batch before it
+      reaches the queue, so the channel cuts between sources instead of draining one feed
+- [x] `src/core/sources.js` — one definition of the platforms and defaults, shared by the popup
+      and the worker; Reddit on by default
+- [x] Platform badge styling per source (landed with Milestone 2, now actually exercised)
+- [x] Dropped the Instagram host permission until a collector exists, and marked it "soon"
+      in the popup rather than offering a toggle that does nothing
+- [ ] **Verify by hand:** with x.com and reddit.com tabs open, confirm a mixed playlist that
+      alternates sources rather than playing one platform to exhaustion
 
 ## Backlog (not MVP)
 
 - [ ] Settings page: dwell times, max video length, per-source weighting
-- [ ] Instagram collector
+- [ ] Instagram collector (re-add `https://www.instagram.com/*` to `host_permissions` with it)
 - [ ] Real icons (`icons/` currently holds generated placeholders)
 - [ ] Remember playback position across player reloads

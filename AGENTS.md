@@ -36,7 +36,8 @@ Non-negotiable constraints:
 manifest.json              MV3 manifest (version must match package.json)
 src/background/            service worker: finds tabs, injects collectors, fills the queue
 src/collectors/            one reader per platform, all extending BaseCollector
-src/core/                  schema, playback, queue-manager, deduplicator — pure, no chrome.*
+src/core/                  schema, playback, queue-manager, deduplicator, playlist, sources
+                           — all pure, no chrome.* access
 src/player/                the fullscreen TV UI
 src/popup/                 launcher + source toggles
 src/storage.js             the ONLY module that touches chrome.storage.local
@@ -117,6 +118,10 @@ rebuilds each injected function from source to catch exactly that.
   are useless outside that page, so `normalizeXPost` falls back to the poster image — that kind of
   compromise belongs in `normalize()`, with a test.
 - Keep IDs stable and platform-prefixed (`x_<statusId>`, `reddit_<fullname>`) — dedup depends on it.
+- Return items; do not queue them. `collectAll()` interleaves every platform's batch first, which
+  is what stops the channel playing one feed to exhaustion.
+- Only ask for a host permission once that platform's collector exists. An unused entry in
+  `host_permissions` is a permission warning the user gets nothing for.
 
 ## Pull requests
 

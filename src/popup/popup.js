@@ -1,4 +1,4 @@
-const DEFAULT_SOURCES = { x: true, reddit: false, instagram: false };
+import { DEFAULT_SOURCES } from '../core/sources.js';
 
 const statusEl = document.getElementById('status');
 

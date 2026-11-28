@@ -2,16 +2,20 @@
  * Background orchestrator: finds a logged-in tab for each enabled platform,
  * injects that platform's collector, and appends what comes back to the queue.
  *
- * Deliberately gentle. It collects only when asked, never on a timer, keeps a
- * cooldown between runs, and only scrolls the feed when a first pass found
- * nothing new. Milestone 4 adds the seen-id window and automatic refilling.
+ * Deliberately gentle. It collects only when asked, never on a timer, only
+ * while the player tab is visible, keeps a cooldown between runs, and scrolls
+ * a feed only when a first pass found nothing new or the player is nearly dry.
+ *
+ * Each platform's batch is collected separately and then round-robined, so the
+ * playlist cuts between sources rather than playing one feed to exhaustion.
  */
 import { XCollector } from '../collectors/x-collector.js';
+import { RedditCollector } from '../collectors/reddit-collector.js';
 import { createQueueManager } from '../core/queue-manager.js';
 import { createDeduplicator } from '../core/deduplicator.js';
+import { interleave } from '../core/playlist.js';
+import { DEFAULT_SOURCES } from '../core/sources.js';
 import { chromeStorage } from '../storage.js';
-
-const DEFAULT_SOURCES = { x: true, reddit: false, instagram: false };
 
 /** Don't hammer a site: at most one collection run per platform per window. */
 const COOLDOWN_MS = 20_000;
@@ -22,7 +26,10 @@ const COOLDOWN_MS = 20_000;
  */
 const URGENT_COOLDOWN_MS = 8_000;
 
-const collectors = { x: () => new XCollector() };
+const collectors = {
+  x: () => new XCollector(),
+  reddit: () => new RedditCollector(),
+};
 const queue = createQueueManager(chromeStorage);
 const dedup = createDeduplicator(chromeStorage);
 
@@ -113,30 +120,23 @@ async function findOrOpenTab(collector) {
 /**
  * @returns {Promise<{added: number, reason?: string}>}
  */
-/** Filter against the seen window, queue what is left, record it. */
-async function enqueueFresh(items) {
-  const fresh = await dedup.filterNew(items);
-  if (!fresh.length) return 0;
-
-  const result = await queue.append(fresh);
-  // Record everything we filtered, not just what queued: an item rejected by
-  // validation should not be re-parsed on every pass.
-  await dedup.markSeen(fresh);
-  return result.added;
-}
-
 /**
+ * Collect one platform's unseen items. Nothing is queued here: the caller
+ * interleaves every platform's batch first, so the playlist cuts between
+ * sources instead of playing one feed to exhaustion.
+ *
  * @param {string} platform
  * @param {{urgent?: boolean}} [options] urgent = the player is nearly dry, so
  *   scroll for more instead of settling for what is already on screen.
+ * @returns {Promise<{items: object[], reason?: string}>}
  */
 async function collectFrom(platform, { urgent = false } = {}) {
   const makeCollector = collectors[platform];
-  if (!makeCollector) return { added: 0, reason: 'no collector' };
+  if (!makeCollector) return { items: [], reason: 'no collector' };
 
   const since = Date.now() - (lastRun.get(platform) ?? 0);
   if (since < (urgent ? URGENT_COOLDOWN_MS : COOLDOWN_MS)) {
-    return { added: 0, reason: 'cooling down' };
+    return { items: [], reason: 'cooling down' };
   }
   lastRun.set(platform, Date.now());
 
@@ -147,23 +147,24 @@ async function collectFrom(platform, { urgent = false } = {}) {
     collector.bindTo(tab.id);
 
     if (!(await collector.isLoggedIn())) {
-      return { added: 0, reason: `not logged in to ${platform}` };
+      return { items: [], reason: `not logged in to ${platform}` };
     }
 
-    let added = await enqueueFresh(await collector.extractVisibleItems());
+    const seen = await collector.extractVisibleItems();
+    let fresh = await dedup.filterNew(seen);
 
     // Scroll when the visible feed gave nothing new, or when the player is
     // nearly dry and needs more than what happens to be on screen.
-    if (added === 0 || urgent) {
+    if (!fresh.length || urgent) {
       // The slow path: skip it if the player stopped watching meanwhile.
-      if (!playerIsWatching()) return { added, reason: 'player not watching' };
-      added += await enqueueFresh(await collector.scrollAndLoadMore());
+      if (!playerIsWatching()) return { items: fresh, reason: 'player not watching' };
+      fresh = await dedup.filterNew([...seen, ...(await collector.scrollAndLoadMore())]);
     }
 
-    return { added };
+    return { items: fresh };
   } catch (error) {
     console.warn(`[${platform}] collection failed:`, error.message);
-    return { added: 0, reason: error.message };
+    return { items: [], reason: error.message };
   }
 }
 
@@ -176,9 +177,16 @@ async function collectAll({ urgent = false } = {}) {
   if (!enabled.length) return { added: 0, reasons: ['no sources enabled'] };
 
   const results = await Promise.all(enabled.map((p) => collectFrom(p, { urgent })));
+
+  // Round-robin the platforms, then queue once. Ids are recorded even when the
+  // queue rejects an item, so it is not re-parsed on every pass.
+  const merged = interleave(results.map((result) => result.items));
+  const { added } = await queue.append(merged);
+  await dedup.markSeen(merged);
+
   return {
-    added: results.reduce((sum, r) => sum + r.added, 0),
-    reasons: results.map((r) => r.reason).filter(Boolean),
+    added,
+    reasons: results.map((result) => result.reason).filter(Boolean),
   };
 }
 
