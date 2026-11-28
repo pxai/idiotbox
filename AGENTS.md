@@ -114,6 +114,21 @@ three a side. Rules it is easy to break:
 `src/core/layout.js` owns the configuration and validates it, falling back to defaults on junk —
 a broken stored value must never blank the screen.
 
+## Keeping the channel fed
+
+A queue filled only when it runs dry repeats itself; one filled without limits is a scraper.
+Both failures are avoided in the same place: `src/core/feeder.js` decides *what* to do next and
+*whether it is allowed yet*, as a pure function, and the service worker only carries it out.
+
+- **Add new collection paths to the policy, not beside it.** A path that calls a site directly,
+  on its own timer, is outside the pacing rules and will eventually embarrass us.
+- **The ceilings are a backstop, not a target.** In normal running the queue reaches
+  `targetQueue` and the feeder idles. If you find yourself raising `maxPerMinute` to make
+  something work, the something is wrong.
+- **Breadth comes from trends**, rotated. The home timeline is one finite page; a channel fed
+  only from it circles back to the same posts.
+- **Searching a trend asks for Top, not Latest.** The point is what people engaged with.
+
 ## Writing collectors
 
 ### The two halves, and why

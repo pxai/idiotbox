@@ -11,6 +11,45 @@ import { parseCount } from '../core/replies.js';
 
 export const X_URL_PATTERNS = ['https://x.com/*', 'https://twitter.com/*'];
 
+export const X_TRENDS_URL = 'https://x.com/explore/tabs/trending';
+
+/**
+ * Search, sorted by Top rather than Latest: the point of searching a trend is
+ * the posts people actually engaged with, not the newest thing posted.
+ */
+export function trendSearchUrl(trend) {
+  const query = typeof trend === 'string' ? trend.trim() : '';
+  if (!query) return null;
+  return `https://x.com/search?q=${encodeURIComponent(query)}&f=top`;
+}
+
+/**
+ * Trend labels as scraped, cleaned up.
+ *
+ * The cell text arrives as several lines — a category, the name, a post
+ * count — and only the name is a search term. Anything that is plainly a
+ * count or a category is dropped.
+ */
+export function cleanTrendName(lines) {
+  const candidates = (lines ?? [])
+    .map((line) => (typeof line === 'string' ? line.trim() : ''))
+    .filter(Boolean)
+    // "4,215 posts" / "182K posts"
+    .filter((line) => !/^\d[\d.,]*\s*[KMB]?\s+(posts?|tweets?)$/i.test(line))
+    // "Trending in Technology", "Sports · Trending", "Trending with ..."
+    .filter((line) => !/trending/i.test(line))
+    .filter((line) => !/^live$/i.test(line))
+    // A bare category label on its own line.
+    .filter(
+      (line) =>
+        !/^(entertainment|sports|politics|music|gaming|technology|business|news|only on x)$/i.test(
+          line,
+        ),
+    );
+
+  return candidates[0] ?? null;
+}
+
 /** Injected: a composer only exists for a signed-in session. */
 function isLoggedIn() {
   return Boolean(
@@ -60,6 +99,22 @@ function extractVisibleItems() {
   }
 
   return posts;
+}
+
+/** Injected, on the trending page: every trend cell's text. */
+function extractTrends() {
+  const cells = document.querySelectorAll('[data-testid="trend"]');
+  const trends = [];
+
+  for (const cell of cells) {
+    try {
+      trends.push(cell.innerText.split('\n').filter(Boolean));
+    } catch {
+      // One odd cell must not cost us the rest.
+    }
+  }
+
+  return trends;
 }
 
 /**
@@ -197,7 +252,7 @@ export class XCollector extends BaseCollector {
       platform: 'x',
       urlPatterns: X_URL_PATTERNS,
       openUrl: 'https://x.com/home',
-      page: { isLoggedIn, extractVisibleItems, extractReplies },
+      page: { isLoggedIn, extractVisibleItems, extractReplies, extractTrends },
     });
   }
 
@@ -207,5 +262,17 @@ export class XCollector extends BaseCollector {
 
   normalizeReply(raw) {
     return normalizeXReply(raw);
+  }
+
+  get trendsUrl() {
+    return X_TRENDS_URL;
+  }
+
+  searchUrl(trend) {
+    return trendSearchUrl(trend);
+  }
+
+  normalizeTrend(lines) {
+    return cleanTrendName(lines);
   }
 }

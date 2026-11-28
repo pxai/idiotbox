@@ -196,9 +196,10 @@ yours without a rebuild, and gives the Milestone 6 work somewhere to put its cho
       and validates these; the page just needs to write them
 - [ ] Sources: per-platform on/off (moved from the popup, which keeps the quick toggles),
       per-source weighting in the interleave, and the subreddit list from Milestone 6
-- [ ] Collection: queue cap, seen-window size, refill threshold, cooldowns — each with a floor
-      the UI enforces, because these are the values that decide whether Idiotbox is a polite
-      visitor to a site or not
+- [ ] Collection: queue cap, seen-window size, refill threshold, and the feeder's pacing
+      (`DEFAULT_FEED_POLICY`) — each with a floor the UI enforces, because these are the values
+      that decide whether Idiotbox is a polite visitor to a site or not
+- [ ] Sources: whether to feed from trends, the timeline, or both
 - [ ] Data: show what is stored (queue size, seen ids), "clear seen history" and "clear queue"
 - [ ] The player reads settings live (`chrome.storage.onChanged`), so a change applies to the
       next card rather than needing a reload
@@ -248,6 +249,31 @@ Replies now sit in a ring of six around the post, ranked by engagement. Worth do
       squeeze the measure. Below that, fall back to `off` rather than three cramped columns
 - [ ] **Verify by hand:** a live X post with many replies — the six shown should be the six
       worth reading
+
+## Milestone 10 — Keep the channel fed ✅ (X)
+
+A queue topped up only when it runs dry gives you ten posts and then repeats. The channel has to
+keep filling *while* it plays, and the home timeline alone is one finite page, so a channel fed
+only from it circles.
+
+- [x] `src/core/feeder.js` — one pure function decides what to do next and whether it is allowed
+      yet: a 15 s floor between actions, at most 3 a minute **and 60 an hour**, nothing at all
+      unless the player is watching, nothing once the queue holds 200. 23 unit tests
+- [x] Priority order: running dry beats everything; then stale trends; then replies for cards
+      coming up; then breadth, alternating trend searches with the timeline. A healthy queue
+      means **doing nothing**, which is the correct answer rather than a gap in the logic
+- [x] The player ticks every 10 s while visible; the worker performs at most one action per tick.
+      A tick is not an action — most do nothing
+- [x] X trends from `/explore/tabs/trending`, rotated so the channel does not circle one subject;
+      `cleanTrendName` drops the category and post-count lines around the name
+- [x] Trend search uses the **Top** tab (`&f=top`), not Latest: the point is what people engaged
+      with, not what was posted most recently
+- [x] One tab for everything Idiotbox navigates — post pages, trends, searches — reused, and
+      excluded from the collector's own tab lookup
+- [ ] Reddit: `r/popular` and per-subreddit feeds give breadth without a trends page; decide
+      whether rotating subreddits is the equivalent and wire it into the same policy
+- [ ] **Verify by hand:** leave it running an hour. The channel should never repeat or stall, and
+      the service worker log should show far fewer actions than the ceilings allow
 
 ## Backlog (not MVP)
 
