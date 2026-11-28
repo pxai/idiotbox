@@ -88,3 +88,28 @@ test('clear empties the queue', async () => {
   await queue.clear();
   assert.equal(await queue.size(), 0);
 });
+
+test('updateItem patches one item in place', async () => {
+  const queue = createQueueManager(fakeStorage());
+  await queue.append([item('a'), item('b')]);
+
+  const ok = await queue.updateItem('a', { replies: [{ text: 'hi' }], repliesFetchedAt: 123 });
+  assert.equal(ok, true);
+
+  const [first, second] = await queue.all();
+  assert.equal(first.id, 'a', 'order is preserved');
+  assert.deepEqual(first.replies, [{ text: 'hi' }]);
+  assert.equal(first.repliesFetchedAt, 123);
+  assert.equal(second.replies.length, 0, 'other items are untouched');
+});
+
+test('updateItem reports a miss instead of throwing', async () => {
+  const queue = createQueueManager(fakeStorage());
+  await queue.append([item('a')]);
+  assert.equal(await queue.updateItem('gone', { replies: [] }), false);
+});
+
+test('updateItem on an empty queue is a no-op', async () => {
+  const queue = createQueueManager(fakeStorage());
+  assert.equal(await queue.updateItem('a', { replies: [] }), false);
+});

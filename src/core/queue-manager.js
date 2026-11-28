@@ -59,6 +59,22 @@ export function createQueueManager(storage, { key = QUEUE_KEY, max = MAX_QUEUE }
       return { added, skipped, size: trimmed.length };
     },
 
+    /**
+     * Patch one queued item in place. Used to attach replies to a post that
+     * is already in the playlist, without re-collecting it.
+     *
+     * @returns {Promise<boolean>} false when the id is no longer queued
+     */
+    async updateItem(id, patch) {
+      const queue = await read();
+      const index = queue.findIndex((item) => item.id === id);
+      if (index === -1) return false;
+
+      queue[index] = { ...queue[index], ...patch };
+      await storage.set(key, queue);
+      return true;
+    },
+
     async clear() {
       await storage.set(key, []);
     },

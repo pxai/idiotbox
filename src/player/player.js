@@ -20,6 +20,8 @@ import { NETWORKS } from './networks.js';
 const HUD_IDLE_MS = 3_000;
 /** While the queue is empty, keep asking at this interval. */
 const EMPTY_RETRY_MS = 30_000;
+/** How many cards ahead to fetch replies for. Each one costs a page load. */
+const REPLY_PREFETCH_AHEAD = 2;
 const PARAMS = new URLSearchParams(location.search);
 const USE_MOCK = PARAMS.has('mock');
 /** `?empty` forces the empty state, which is otherwise awkward to reach on purpose. */
@@ -54,6 +56,7 @@ const state = {
   refillPending: false,
   emptyRetry: null,
   layout: { ...DEFAULT_LAYOUT },
+  repliesRequested: new Set(),
 };
 
 /* ---- rendering -------------------------------------------------------- */
@@ -215,6 +218,7 @@ function show(index) {
 
   // Ask for more while there is still something left to play.
   if (needsRefill(queue.length - (index + 1))) requestMore();
+  prefetchReplies(index);
 }
 
 function advance(step) {
@@ -320,18 +324,49 @@ document.addEventListener('mousemove', showHud);
 
 /* ---- queue ------------------------------------------------------------ */
 
-/** Append items we do not already hold, keeping the current index valid. */
+/**
+ * Append new items and refresh ones we already hold, keeping the current
+ * index valid. Items are refreshed in place because the worker attaches
+ * replies to posts that are already queued.
+ */
 function mergeIntoQueue(items) {
-  const known = new Set(queue.map((item) => item.id));
+  const positions = new Map(queue.map((item, index) => [item.id, index]));
   let added = 0;
+
   for (const item of items) {
-    if (known.has(item.id)) continue;
-    known.add(item.id);
-    queue.push(item);
-    added += 1;
+    const at = positions.get(item.id);
+    if (at === undefined) {
+      positions.set(item.id, queue.length);
+      queue.push(item);
+      added += 1;
+    } else {
+      queue[at] = item;
+    }
   }
+
   if (added) refreshPosition();
   return added;
+}
+
+/**
+ * Ask for replies on the cards coming up — never the one on screen, since
+ * re-rendering it would restart its dwell timer mid-card.
+ */
+function prefetchReplies(fromIndex) {
+  if (USE_MOCK || FORCE_EMPTY) return;
+
+  for (let step = 1; step <= REPLY_PREFETCH_AHEAD; step += 1) {
+    const item = queue[fromIndex + step];
+    if (!item) return;
+    if (state.repliesRequested.has(item.id)) continue;
+    if (item.repliesFetchedAt || item.replies?.length) continue;
+
+    state.repliesRequested.add(item.id);
+    chrome.runtime.sendMessage({ type: 'REQUEST_REPLIES', id: item.id }).catch(() => {
+      // Worker asleep or busy; it will be asked again for the next card.
+      state.repliesRequested.delete(item.id);
+    });
+  }
 }
 
 function refreshPosition() {
