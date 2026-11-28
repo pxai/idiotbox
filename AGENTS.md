@@ -122,6 +122,23 @@ three a side. Rules it is easy to break:
 `src/core/layout.js` owns the configuration and validates it, falling back to defaults on junk —
 a broken stored value must never blank the screen.
 
+## A page outlives the extension that served it
+
+Reloading the extension is how you pick up a change, and it **permanently
+invalidates the context of every page already open**. `chrome` survives,
+`chrome.runtime.id` goes undefined, and every message throws
+"Extension context invalidated".
+
+A player left in that state replays its in-memory queue for ever, receives
+no storage events, and never wakes the worker — which then shows as
+*inactive* on `chrome://extensions`. That is indistinguishable from a
+channel that refuses to renew, and it is the state the player is left in
+every single time you reload the extension while it is open.
+
+So: **never swallow a message rejection.** `sendToWorker` distinguishes a
+sleeping worker (fine, the next tick wakes it) from a dead context (reload
+the page once, then say so). Everything the player sends goes through it.
+
 ## Fixtures come off the real page
 
 Every scrape test fixture must be copied from the live DOM, not invented
@@ -216,6 +233,23 @@ state of affairs, and it has already broken the channel once in a way no unit te
 - **Test it against a fake `chrome`.** `test/service-worker.test.js` boots the real worker and
   restarts it by re-importing the module over the same storage. Pure-module tests cannot see any
   of this.
+
+## A page outlives the extension that served it
+
+Reloading the extension is how you pick up a change, and it **permanently
+invalidates the context of every page already open**. `chrome` survives,
+`chrome.runtime.id` goes undefined, and every message throws
+"Extension context invalidated".
+
+A player left in that state replays its in-memory queue for ever, receives
+no storage events, and never wakes the worker — which then shows as
+*inactive* on `chrome://extensions`. That is indistinguishable from a
+channel that refuses to renew, and it is the state the player is left in
+every single time you reload the extension while it is open.
+
+So: **never swallow a message rejection.** `sendToWorker` distinguishes a
+sleeping worker (fine, the next tick wakes it) from a dead context (reload
+the page once, then say so). Everything the player sends goes through it.
 
 ## Fixtures come off the real page
 

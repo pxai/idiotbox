@@ -27,6 +27,11 @@ Then:
 someone else or upload it. After changing any file, re-run `npm run build` and hit **Reload** on the
 extension card.
 
+The player shows the running version in its HUD, and both the player and the
+worker log it to the console. If a fix does not seem to have landed, check
+that first: a tab opened before an extension reload is talking to a dead
+extension until it reloads itself.
+
 While actively editing, you can instead **Load unpacked** the repo root — the manifest sits there
 and Chrome reads `src/` directly, so you only need **Reload**, no rebuild. Build before sharing or
 when you want to confirm the packaged output is correct.

@@ -60,6 +60,8 @@ async function closeOwnTabs() {
   }
 }
 
+console.info(`[idiotbox] worker v${chrome.runtime.getManifest().version} awake`);
+
 chrome.runtime.onInstalled.addListener(async () => {
   // Write the defaults once, so the settings page has something to show and
   // every later read goes through the same validation as a saved record.

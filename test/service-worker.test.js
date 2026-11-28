@@ -39,6 +39,7 @@ function fakeChrome({ storage = new Map(), page = {} } = {}) {
       onInstalled: { addListener: () => {} },
       onMessage: event('message'),
       getURL: (path) => `chrome-extension://fake/${path}`,
+      getManifest: () => ({ version: '0.0.0-test' }),
     },
     tabs: {
       onRemoved: event('removed'),

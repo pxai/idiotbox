@@ -406,6 +406,20 @@ in `let`s.
       yields 20 replies with handles, avatars and like counts. The reply
       selectors were never wrong — the retry latch was
 
+## Milestone 18 — The page that outlived its extension ✅
+
+- [x] **Reloading the extension left the open player talking to nothing.**
+      Every message threw, the rejection was swallowed as "worker asleep",
+      and the player replayed its in-memory queue for ever while the worker
+      showed as inactive. Which is exactly what a channel that will not
+      renew looks like — and what you get every time you reload the
+      extension to pick up a fix
+- [x] All messages go through `sendToWorker`, which tells a sleeping worker
+      from a dead context and reconnects the page once (`planReconnect`)
+- [x] A notice the viewer can read from the sofa when it cannot reconnect
+- [x] The HUD says what the feeder is doing: fresh cards and the last action
+- [x] The running version is on screen and in both consoles — v0.2.0
+
 ## Backlog (not MVP)
 
 - [ ] Instagram collector (re-add `https://www.instagram.com/*` to `host_permissions` with it)
