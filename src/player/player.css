@@ -133,6 +133,16 @@ body.show-hud { cursor: default; }
   min-width: 0;
 }
 
+/*
+ * The post reads as one block in the middle — the person and the badge
+ * included, not pinned to the column's left edge. Unconditional, so cards
+ * do not jump alignment depending on whether they happen to have replies.
+ */
+.author,
+.meta {
+  justify-content: center;
+}
+
 .author img {
   width: clamp(44px, 3.4vw, 72px);
   height: clamp(44px, 3.4vw, 72px);
@@ -202,6 +212,20 @@ body.show-hud { cursor: default; }
   overflow: hidden;
 }
 
+/*
+ * The ring: three slots a side, so replies sit above, level with and below
+ * the post rather than stacking against it. Empty slots stay as gaps, which
+ * is what holds the rest at their height.
+ */
+.rail.is-around {
+  display: grid;
+  grid-template-rows: 1fr 1fr 1fr;
+  align-items: center;
+}
+
+.rail.is-around .reply { align-self: center; }
+.reply-gap { visibility: hidden; }
+
 .reply {
   padding: clamp(0.7rem, 1.4vh, 1.1rem) clamp(0.8rem, 1.2vw, 1.2rem);
   border-radius: 10px;
@@ -215,14 +239,29 @@ body.show-hud { cursor: default; }
 .rail-left .reply { border-left: 2px solid rgba(255, 255, 255, 0.12); }
 .rail-right .reply { border-right: 2px solid rgba(255, 255, 255, 0.12); }
 
-.reply-author {
+.reply-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.6em;
   margin-bottom: 0.35em;
-  color: var(--muted);
   font-size: 0.82em;
+}
+
+.reply-author {
+  color: var(--muted);
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Why this reply is on screen rather than another one. */
+.reply-likes {
+  flex: none;
+  color: var(--accent);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .reply-text {

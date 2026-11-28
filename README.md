@@ -51,6 +51,6 @@ extension makes no network request of its own.
 
 Working on the player UI without an extension context? `player.html?mock=1` plays a hardcoded mock
 queue, so it runs from any local static server; add `&empty=1` to see the empty state and its
-network picker, or `&replies=left|right|off` to try the rail layouts.
+network picker, or `&replies=around|both|left|right|off` to try the layouts.
 
 Working on this with an AI assistant? Start with [AGENTS.md](./AGENTS.md).

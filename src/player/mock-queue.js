@@ -27,10 +27,14 @@ export const MOCK_QUEUE = [
     author: { name: 'Ada Lovelace', handle: '@ada', avatarUrl: AVATARS.ada },
     text: 'The Analytical Engine does not occupy common ground with mere calculating machines. It holds a position wholly its own. The bounds of arithmetic were outstepped the moment the idea of applying cards had occurred, and the engine became the material expression of an abstract branch of mathematical science.',
     replies: [
-      { author: { name: 'Charles Babbage', handle: '@babbage' }, text: 'Put more plainly than I managed in forty years of trying.' },
-      { author: { name: 'Grace Hopper', handle: '@grace' }, text: 'Still the clearest statement of what a computer is for.' },
-      { author: { name: 'Alan Turing', handle: '@alan' }, text: 'The question is whether the machine can originate anything at all.' },
-      { author: { name: 'Linus Pauling', handle: '@linus' }, text: 'Reading this a century late and it has not aged a day.' },
+      // Deliberately out of rank order: the player sorts them.
+      { author: { name: 'Charles Babbage', handle: '@babbage' }, text: 'Put more plainly than I managed in forty years of trying.', metrics: { likes: 1240, reposts: 88, replies: 12 }, score: 1240 },
+      { author: { name: 'Grace Hopper', handle: '@grace' }, text: 'Still the clearest statement of what a computer is for.', metrics: { likes: 18400, reposts: 2100, replies: 140 }, score: 18400 },
+      { author: { name: 'Alan Turing', handle: '@alan' }, text: 'The question is whether the machine can originate anything at all.', metrics: { likes: 9600, reposts: 760, replies: 51 }, score: 9600 },
+      { author: { name: 'Linus Pauling', handle: '@linus' }, text: 'Reading this a century late and it has not aged a day.', metrics: { likes: 203, reposts: 4, replies: 1 }, score: 203 },
+      { author: { name: 'Katherine Johnson', handle: '@katherine' }, text: 'The engine is the expression; the mathematics is the thing.', metrics: { likes: 4300, reposts: 310, replies: 22 }, score: 4300 },
+      { author: { name: 'Hedy Lamarr', handle: '@hedy' }, text: 'People think invention is a flash. It is mostly arithmetic.', metrics: { likes: 760, reposts: 40, replies: 6 }, score: 760 },
+      { author: { name: 'Claude Shannon', handle: '@claude' }, text: 'A seventh reply, which should not fit in the ring.', metrics: { likes: 12, reposts: 0, replies: 0 }, score: 12 },
     ],
     publishedAt: '2026-11-28T09:12:00Z',
     originalUrl: 'https://x.com/ada/status/1',
@@ -43,8 +47,8 @@ export const MOCK_QUEUE = [
     title: 'Expired film, unexpected colours',
     text: 'Shot this on a roll that went out of date in 2019 and kept in a drawer since. The colours came out better than anything I have metered properly all year, which is either luck or a lesson.',
     replies: [
-      { author: { name: 'u/devnull', handle: 'u/devnull' }, text: 'The shift in the shadows is doing all the work here.' },
-      { author: { name: 'u/halide', handle: 'u/halide' }, text: 'What did you develop it in?' },
+      { author: { name: 'u/devnull', handle: 'u/devnull' }, text: 'The shift in the shadows is doing all the work here.', metrics: { likes: 412, reposts: null, replies: 3 }, score: 412 },
+      { author: { name: 'u/halide', handle: 'u/halide' }, text: 'What did you develop it in?', metrics: { likes: 1900, reposts: null, replies: 8 }, score: 1900 },
     ],
     media: [{ type: 'image', url: LANDSCAPE, aspectRatio: 16 / 9 }],
     publishedAt: '2026-11-28T08:40:00Z',
@@ -57,7 +61,7 @@ export const MOCK_QUEUE = [
     author: { name: 'Linus Pauling', handle: '@linus', avatarUrl: AVATARS.linus },
     text: 'Satisfaction of one\u2019s curiosity is one of the greatest sources of happiness in life.',
     replies: [
-      { author: { name: 'Ada Lovelace', handle: '@ada' }, text: 'And the cheapest, which is rarely mentioned.' },
+      { author: { name: 'Ada Lovelace', handle: '@ada' }, text: 'And the cheapest, which is rarely mentioned.', metrics: { likes: 2400, reposts: 190, replies: 7 }, score: 2400 },
     ],
     publishedAt: '2026-11-28T08:05:00Z',
     originalUrl: 'https://x.com/linus/status/2',
@@ -80,8 +84,9 @@ export const MOCK_QUEUE = [
     title: 'Five seconds of test pattern',
     text: 'The player should advance when this ends, not on a timer.',
     replies: [
-      { author: { name: 'u/sync', handle: 'u/sync' }, text: 'Colour bars still beat most of what is on television.' },
-      { author: { name: 'u/vsync', handle: 'u/vsync' }, text: 'Audio is a 330Hz sine, in case anyone unmutes.' },
+      { author: { name: 'u/sync', handle: 'u/sync' }, text: 'Colour bars still beat most of what is on television.', metrics: { likes: 870, reposts: null, replies: 4 }, score: 870 },
+      { author: { name: 'u/vsync', handle: 'u/vsync' }, text: 'Audio is a 330Hz sine, in case anyone unmutes.', metrics: { likes: 65, reposts: null, replies: 0 }, score: 65 },
+      // No score at all: it should sort last, not as zero.
       { author: { name: 'u/raster', handle: 'u/raster' }, text: 'Good test card.' },
     ],
     media: [{ type: 'video', url: 'mock/sample-video.mp4', aspectRatio: 16 / 9 }],

@@ -9,7 +9,8 @@ export const MEDIA_TYPES = ['image', 'video', 'gif', 'none'];
 /**
  * @typedef {{type: 'image'|'video'|'gif'|'none', url: string|null, aspectRatio: number|null}} Media
  * @typedef {{name: string, handle: string, avatarUrl: string|null}} Author
- * @typedef {{author: Author, text: string}} Reply
+ * @typedef {{likes: number|null, reposts: number|null, replies: number|null}} Metrics
+ * @typedef {{author: Author, text: string, metrics: Metrics, score: number|null}} Reply
  * @typedef {{id: string, platform: string, author: Author, title: string|null,
  *            text: string, media: Media[], replies: Reply[],
  *            publishedAt: string|null, originalUrl: string,
@@ -56,6 +57,14 @@ export function makeItem({
         avatarUrl: reply.author?.avatarUrl ?? null,
       },
       text: reply.text ?? '',
+      metrics: {
+        likes: reply.metrics?.likes ?? null,
+        reposts: reply.metrics?.reposts ?? null,
+        replies: reply.metrics?.replies ?? null,
+      },
+      // How valued this reply is, for ranking. Null means the platform did
+      // not say, which sorts last rather than as zero.
+      score: Number.isFinite(reply.score) ? reply.score : null,
     })),
     // When replies were last looked for. Stops a post with no replies being
     // fetched again on every pass.

@@ -191,9 +191,9 @@ yours without a rebuild, and gives the Milestone 6 work somewhere to put its cho
       the same injected-storage pattern as the queue. One definition, like `sources.js`
 - [ ] Playback: dwell time for text and for images, maximum video length, crossfade duration,
       Ken Burns on/off, start muted on/off
-- [ ] Layout: which rails show replies (`both` / `left` / `right` / `off`), how many per rail,
-      and whether the body text is justified — `src/core/layout.js` already defines and
-      validates these; the page just needs to write them
+- [ ] Layout: how replies are arranged (`around` / `both` / `left` / `right` / `off`), how many
+      per side, and whether the body text is justified — `src/core/layout.js` already defines
+      and validates these; the page just needs to write them
 - [ ] Sources: per-platform on/off (moved from the popup, which keeps the quick toggles),
       per-source weighting in the interleave, and the subreddit list from Milestone 6
 - [ ] Collection: queue cap, seen-window size, refill threshold, cooldowns — each with a floor
@@ -220,6 +220,8 @@ traffic the scraping rules exist to limit. **X is done; Reddit is not.**
       both wrong and rude
 - [x] X: `article[data-testid="tweet"]` on `/<handle>/status/<id>`, minus the first article,
       which is the post itself; `normalizeXReply` pure and tested
+- [x] X: engagement read from the action bar's aria-label ("12 replies, 3 reposts, 1.2K likes"),
+      which carries the real numbers rather than the abbreviated button text
 - [x] `queue.updateItem()` attaches replies to a post already in the playlist, in place, without
       re-collecting it; the player refreshes items it already holds rather than only appending
 - [x] `repliesFetchedAt` records the attempt, so a post with no replies is not fetched again on
@@ -227,11 +229,25 @@ traffic the scraping rules exist to limit. **X is done; Reddit is not.**
 - [x] Degrades quietly: a failure still records the attempt, and the card plays with its rails
       collapsed
 - [ ] Reddit: `shreddit-comment` elements on a post page — `author`, `score`, `depth`.
-      Top-level only (`depth="0"`), highest scored first, capped at the rail size
+      Top-level only (`depth="0"`); put the comment score into `reply.score` so the existing
+      ranking places them, and the rail shows the number
 - [ ] Reddit: collect self-text (`post-body`) into `text` on the same visit, so Reddit cards get
       a justified body rather than only a headline
 - [ ] **Verify by hand:** replies appear on live X cards, the reply tab is reused rather than
       multiplied, and collecting them does not visibly slow the channel or trip rate limiting
+
+## Milestone 9 — The ring, further
+
+Replies now sit in a ring of six around the post, ranked by engagement. Worth doing next:
+
+- [ ] Rank on more than likes where a platform offers it — a reply with few likes but many
+      replies of its own is often the interesting one. `replyScore()` is the single place
+- [ ] Show the author's avatar on a reply, which at the moment only the post has
+- [ ] Let a long reply expand toward the content rather than clamping at six lines
+- [ ] Decide what happens on a narrow window: the ring needs roughly 1100px before the rails
+      squeeze the measure. Below that, fall back to `off` rather than three cramped columns
+- [ ] **Verify by hand:** a live X post with many replies — the six shown should be the six
+      worth reading
 
 ## Backlog (not MVP)
 

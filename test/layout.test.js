@@ -4,6 +4,8 @@ import {
   DEFAULT_LAYOUT,
   REPLY_SIDES,
   activeRails,
+  arrangeAround,
+  arrangeReplies,
   resolveLayout,
   splitReplies,
 } from '../src/core/layout.js';
@@ -81,4 +83,71 @@ test('activeRails follows the configured side', () => {
   assert.deepEqual(activeRails({ replies: 'left' }), { left: true, right: false });
   assert.deepEqual(activeRails({ replies: 'right' }), { left: false, right: true });
   assert.deepEqual(activeRails({ replies: 'off' }), { left: false, right: false });
+});
+
+/* ---- the ring --------------------------------------------------------- */
+
+const ringTexts = (side) => side.map((slot) => (slot ? slot.text : null));
+
+test('around is the default', () => {
+  assert.equal(DEFAULT_LAYOUT.replies, 'around');
+  assert.equal(arrangeReplies(replies(2)).around, true);
+});
+
+test('the best two replies sit level with the content', () => {
+  // Row 2 is eye level; a top-ranked reply belongs beside the post, not under it.
+  const { left, right } = arrangeAround(replies(2));
+  assert.deepEqual(ringTexts(left), [null, 'r1', null]);
+  assert.deepEqual(ringTexts(right), [null, 'r2', null]);
+});
+
+test('the ring then fills above, then below', () => {
+  const { left, right } = arrangeAround(replies(6));
+  assert.deepEqual(ringTexts(left), ['r3', 'r1', 'r5']);
+  assert.deepEqual(ringTexts(right), ['r4', 'r2', 'r6']);
+});
+
+test('a single reply takes an eye-level slot', () => {
+  const { left, right } = arrangeAround(replies(1));
+  assert.deepEqual(ringTexts(left), [null, 'r1', null]);
+  assert.deepEqual(ringTexts(right), [null, null, null]);
+});
+
+test('the ring holds six and drops the rest', () => {
+  const { left, right } = arrangeAround(replies(20));
+  assert.equal(left.filter(Boolean).length, 3);
+  assert.equal(right.filter(Boolean).length, 3);
+});
+
+test('a smaller per-side cap shrinks the ring', () => {
+  const { left, right } = arrangeAround(replies(6), { maxRepliesPerSide: 1 });
+  assert.deepEqual(ringTexts(left), [null, 'r1', null]);
+  assert.deepEqual(ringTexts(right), [null, 'r2', null]);
+});
+
+test('empty slots are kept, so the rest stay at their height', () => {
+  const { left } = arrangeAround(replies(3));
+  assert.equal(left.length, 3);
+  assert.equal(left[2], null);
+});
+
+test('no replies leaves an empty ring rather than throwing', () => {
+  const { left, right } = arrangeAround([]);
+  assert.deepEqual(ringTexts(left), [null, null, null]);
+  assert.deepEqual(ringTexts(right), [null, null, null]);
+  assert.deepEqual(arrangeAround(undefined).left, [null, null, null]);
+});
+
+test('arrangeReplies still serves the rail modes', () => {
+  const both = arrangeReplies(replies(4), { replies: 'both' });
+  assert.equal(both.around, false);
+  assert.deepEqual(texts(both.left), ['r1', 'r3']);
+
+  const off = arrangeReplies(replies(4), { replies: 'off' });
+  assert.deepEqual(off.left, []);
+  assert.deepEqual(off.right, []);
+});
+
+test('around lights up both rails', () => {
+  assert.deepEqual(activeRails({ replies: 'around' }), { left: true, right: true });
 });

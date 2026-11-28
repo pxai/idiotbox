@@ -7,6 +7,7 @@
  */
 import { BaseCollector } from './base-collector.js';
 import { makeItem } from '../core/schema.js';
+import { parseCount } from '../core/replies.js';
 
 export const X_URL_PATTERNS = ['https://x.com/*', 'https://twitter.com/*'];
 
@@ -83,11 +84,19 @@ function extractReplies() {
       const nameLines = nameEl ? nameEl.innerText.split('\n').filter(Boolean) : [];
       const avatarEl = article.querySelector('[data-testid="Tweet-User-Avatar"] img');
 
+      // The action bar's aria-label carries the counts in one string, e.g.
+      // "12 replies, 3 reposts, 45 likes, 7890 views". Reading it beats
+      // scraping each button's rendered text, which is abbreviated.
+      const group = article.querySelector('[role="group"][aria-label]');
+      const likeButton = article.querySelector('[data-testid="like"], [data-testid="unlike"]');
+
       replies.push({
         text: textEl.innerText,
         name: nameLines[0] || '',
         handle: nameLines.find((line) => line.startsWith('@')) || '',
         avatarUrl: avatarEl ? avatarEl.src : null,
+        metricsLabel: group ? group.getAttribute('aria-label') : '',
+        likeLabel: likeButton ? likeButton.getAttribute('aria-label') || '' : '',
       });
     } catch {
       // One malformed reply must not kill the rest.
@@ -97,10 +106,29 @@ function extractReplies() {
   return replies;
 }
 
+/**
+ * Pull one count out of an aria-label such as
+ * "12 replies, 3 reposts, 45 likes, 7890 views".
+ */
+export function countFromLabel(label, word) {
+  if (typeof label !== 'string') return null;
+  const match = new RegExp(`([\\d.,]+[KMB]?)\\s+${word}`, 'i').exec(label);
+  return match ? parseCount(match[1]) : null;
+}
+
 /** Raw scraped reply → the shape the player's rails render. Pure. */
 export function normalizeXReply(raw) {
   const text = (raw?.text ?? '').trim();
   if (!text) return null;
+
+  const label = raw.metricsLabel ?? '';
+  const likes = countFromLabel(label, 'likes?') ?? countFromLabel(raw.likeLabel, 'likes?');
+
+  const metrics = {
+    likes,
+    reposts: countFromLabel(label, 'reposts?'),
+    replies: countFromLabel(label, 'repl(?:y|ies)'),
+  };
 
   return {
     author: {
@@ -109,6 +137,9 @@ export function normalizeXReply(raw) {
       avatarUrl: raw.avatarUrl ?? null,
     },
     text,
+    metrics,
+    // Likes are the signal a reader recognizes, and the one X always shows.
+    score: metrics.likes,
   };
 }
 
