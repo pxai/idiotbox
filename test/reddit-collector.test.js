@@ -38,7 +38,14 @@ test('every fixture post normalizes to a valid MediaItem', () => {
 test('a text post carries no media', () => {
   const item = normalizeRedditPost(byNote('text'));
   assert.deepEqual(item.media, []);
-  assert.equal(item.text, 'What is the most useful thing you learned this year?');
+});
+
+test('the post headline lands in title, not body text', () => {
+  // The player renders `title` as a heading and justifies `text`; a Reddit
+  // headline is the former. Self-text is not collected yet.
+  const item = normalizeRedditPost(byNote('text'));
+  assert.equal(item.title, 'What is the most useful thing you learned this year?');
+  assert.equal(item.text, '');
 });
 
 test('the subreddit takes the headline slot and the user the handle', () => {
@@ -62,10 +69,10 @@ test('a v.redd.it video falls back to the thumbnail', () => {
   ]);
 });
 
-test('a video with no thumbnail still queues as a text card', () => {
+test('a video with no thumbnail still queues as a title card', () => {
   const item = normalizeRedditPost({ ...byNote('video'), thumbnail: null });
   assert.deepEqual(item.media, []);
-  assert.equal(item.text, 'Five seconds of test pattern');
+  assert.equal(item.title, 'Five seconds of test pattern');
 });
 
 test('a link post with no media is a text card', () => {

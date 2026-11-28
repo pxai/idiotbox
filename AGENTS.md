@@ -39,8 +39,8 @@ Non-negotiable constraints:
 manifest.json              MV3 manifest (version must match package.json)
 src/background/            service worker: finds tabs, injects collectors, fills the queue
 src/collectors/            one reader per platform, all extending BaseCollector
-src/core/                  schema, playback, queue-manager, deduplicator, playlist, sources
-                           — all pure, no chrome.* access
+src/core/                  schema, playback, queue-manager, deduplicator, playlist, sources,
+                           layout — all pure, no chrome.* access
 src/player/                the fullscreen TV UI (brand-icons.js is GENERATED — see build:icons)
 src/popup/                 launcher + source toggles
 src/storage.js             the ONLY module that touches chrome.storage.local
@@ -86,9 +86,26 @@ so a finding is almost always a real mistake. Fix it rather than disabling the r
 2. `chrome://extensions` → Developer mode → **Load unpacked** → `dist/idiotbox/`
 3. Click the toolbar icon → **Launch Idiotbox**.
 4. For player/UI work with no extension context: `player.html?mock=1` plays the mock queue, so it
-   runs from any local server. `?empty` forces the empty state and its network picker.
+   runs from any local server. `?empty` forces the empty state and its network picker, and
+   `?replies=left|right|off|both` overrides the rail layout.
 5. For collector work: open the platform in another tab, logged in, then watch the player and
    the service worker console (`chrome://extensions` → *service worker*).
+
+## The card layout
+
+Content in the middle, replies in a rail either side. Three rules it is easy to break:
+
+- **`title` is a heading, `text` is the body.** Only the body is justified — a short headline
+  stretched across a column looks broken. Reddit fills `title`; X has none and fills `text`.
+- **A rail with no replies collapses to zero width.** A card without replies must get the full
+  width, not sit in the middle third with two empty columns beside it.
+- **The measure is capped in terms of `--text-size`, not `ch`.** `ch` resolves against the root
+  font size, which is a fraction of the card's type, so it silently produces a column far too
+  narrow. Justified text across a full-width TV screen is miserable to read; around 45-50
+  characters is the target.
+
+`src/core/layout.js` owns the configuration and validates it, falling back to defaults on junk —
+a broken stored value must never blank the screen.
 
 ## Writing collectors
 

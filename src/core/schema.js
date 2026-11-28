@@ -9,9 +9,15 @@ export const MEDIA_TYPES = ['image', 'video', 'gif', 'none'];
 /**
  * @typedef {{type: 'image'|'video'|'gif'|'none', url: string|null, aspectRatio: number|null}} Media
  * @typedef {{name: string, handle: string, avatarUrl: string|null}} Author
- * @typedef {{id: string, platform: string, author: Author, text: string,
- *            media: Media[], publishedAt: string|null, originalUrl: string,
+ * @typedef {{author: Author, text: string}} Reply
+ * @typedef {{id: string, platform: string, author: Author, title: string|null,
+ *            text: string, media: Media[], replies: Reply[],
+ *            publishedAt: string|null, originalUrl: string,
  *            collectedAt: number}} MediaItem
+ *
+ * `title` is a headline the platform gives the post (Reddit does, X does not).
+ * It is rendered as a heading; `text` is the body, which the player justifies.
+ * A title alone is enough content — plenty of Reddit posts are just a title.
  */
 
 /** Build a MediaItem, filling in defaults. Does not validate. */
@@ -19,8 +25,10 @@ export function makeItem({
   id,
   platform,
   author = {},
+  title = null,
   text = '',
   media = [],
+  replies = [],
   publishedAt = null,
   originalUrl = '',
   collectedAt = Date.now(),
@@ -33,11 +41,20 @@ export function makeItem({
       handle: author.handle ?? '',
       avatarUrl: author.avatarUrl ?? null,
     },
+    title,
     text,
     media: media.map((m) => ({
       type: m.type ?? 'none',
       url: m.url ?? null,
       aspectRatio: m.aspectRatio ?? null,
+    })),
+    replies: replies.map((reply) => ({
+      author: {
+        name: reply.author?.name ?? '',
+        handle: reply.author?.handle ?? '',
+        avatarUrl: reply.author?.avatarUrl ?? null,
+      },
+      text: reply.text ?? '',
     })),
     publishedAt,
     originalUrl,
@@ -56,6 +73,9 @@ export function validateItem(item) {
   if (typeof item.id !== 'string' || !item.id) errors.push('id must be a non-empty string');
   if (!PLATFORMS.includes(item.platform)) errors.push(`platform must be one of ${PLATFORMS}`);
   if (typeof item.text !== 'string') errors.push('text must be a string');
+  if (item.title != null && typeof item.title !== 'string') {
+    errors.push('title must be a string or null');
+  }
   if (typeof item.originalUrl !== 'string') errors.push('originalUrl must be a string');
   if (typeof item.collectedAt !== 'number') errors.push('collectedAt must be a number');
 
@@ -74,11 +94,15 @@ export function validateItem(item) {
     });
   }
 
+  if (item.replies != null && !Array.isArray(item.replies)) {
+    errors.push('replies must be an array');
+  }
+
   // Guard the access: scraped junk reaches this function with media missing.
   const hasMedia =
     Array.isArray(item.media) && item.media.some((m) => m?.type && m.type !== 'none');
-  if (!item.text && !hasMedia) {
-    errors.push('item must have text or at least one media entry');
+  if (!item.text && !item.title && !hasMedia) {
+    errors.push('item must have a title, text or at least one media entry');
   }
 
   return errors;
@@ -86,6 +110,11 @@ export function validateItem(item) {
 
 export function isValidItem(item) {
   return validateItem(item).length === 0;
+}
+
+/** Replies worth rendering: ones that actually have something to say. */
+export function usableReplies(item) {
+  return (item?.replies ?? []).filter((reply) => reply?.text?.trim());
 }
 
 /** Primary media type of an item, used by the player to pick a dwell time. */

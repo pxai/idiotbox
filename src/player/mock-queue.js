@@ -1,5 +1,7 @@
 /**
- * Five hardcoded MediaItems for Milestone 2: 2 text-only, 2 image, 1 video.
+ * Five hardcoded MediaItems: 2 text-only, 2 image, 1 video, with replies on
+ * four of them and none on the fifth, so the side rails and their collapse
+ * can both be seen.
  *
  * Everything is self-contained (inline SVG data URIs and a bundled sample
  * video) so the player can be developed offline and makes no network request.
@@ -23,7 +25,13 @@ export const MOCK_QUEUE = [
     id: 'x_mock_1',
     platform: 'x',
     author: { name: 'Ada Lovelace', handle: '@ada', avatarUrl: AVATARS.ada },
-    text: 'The Analytical Engine does not occupy common ground with mere calculating machines. It holds a position wholly its own.',
+    text: 'The Analytical Engine does not occupy common ground with mere calculating machines. It holds a position wholly its own. The bounds of arithmetic were outstepped the moment the idea of applying cards had occurred, and the engine became the material expression of an abstract branch of mathematical science.',
+    replies: [
+      { author: { name: 'Charles Babbage', handle: '@babbage' }, text: 'Put more plainly than I managed in forty years of trying.' },
+      { author: { name: 'Grace Hopper', handle: '@grace' }, text: 'Still the clearest statement of what a computer is for.' },
+      { author: { name: 'Alan Turing', handle: '@alan' }, text: 'The question is whether the machine can originate anything at all.' },
+      { author: { name: 'Linus Pauling', handle: '@linus' }, text: 'Reading this a century late and it has not aged a day.' },
+    ],
     publishedAt: '2026-11-28T09:12:00Z',
     originalUrl: 'https://x.com/ada/status/1',
     collectedAt: Date.now(),
@@ -32,7 +40,12 @@ export const MOCK_QUEUE = [
     id: 'reddit_mock_1',
     platform: 'reddit',
     author: { name: 'r/analog', handle: 'u/grace', avatarUrl: AVATARS.grace },
-    text: 'Shot this on expired film and the colours came out better than anything I have metered properly all year.',
+    title: 'Expired film, unexpected colours',
+    text: 'Shot this on a roll that went out of date in 2019 and kept in a drawer since. The colours came out better than anything I have metered properly all year, which is either luck or a lesson.',
+    replies: [
+      { author: { name: 'u/devnull', handle: 'u/devnull' }, text: 'The shift in the shadows is doing all the work here.' },
+      { author: { name: 'u/halide', handle: 'u/halide' }, text: 'What did you develop it in?' },
+    ],
     media: [{ type: 'image', url: LANDSCAPE, aspectRatio: 16 / 9 }],
     publishedAt: '2026-11-28T08:40:00Z',
     originalUrl: 'https://www.reddit.com/r/analog/comments/mock1/',
@@ -43,6 +56,9 @@ export const MOCK_QUEUE = [
     platform: 'x',
     author: { name: 'Linus Pauling', handle: '@linus', avatarUrl: AVATARS.linus },
     text: 'Satisfaction of one\u2019s curiosity is one of the greatest sources of happiness in life.',
+    replies: [
+      { author: { name: 'Ada Lovelace', handle: '@ada' }, text: 'And the cheapest, which is rarely mentioned.' },
+    ],
     publishedAt: '2026-11-28T08:05:00Z',
     originalUrl: 'https://x.com/linus/status/2',
     collectedAt: Date.now(),
@@ -51,7 +67,7 @@ export const MOCK_QUEUE = [
     id: 'x_mock_3',
     platform: 'x',
     author: { name: 'Grace Hopper', handle: '@grace', avatarUrl: AVATARS.grace },
-    text: 'Testing the portrait path: tall media must letterbox instead of cropping the subject.',
+    text: 'Testing the portrait path: tall media must letterbox instead of cropping the subject. This card deliberately carries no replies, so the rails should collapse and let the content take the full width.',
     media: [{ type: 'image', url: PORTRAIT, aspectRatio: 3 / 4 }],
     publishedAt: '2026-11-27T19:30:00Z',
     originalUrl: 'https://x.com/grace/status/3',
@@ -61,7 +77,13 @@ export const MOCK_QUEUE = [
     id: 'reddit_mock_2',
     platform: 'reddit',
     author: { name: 'r/videos', handle: 'u/ada', avatarUrl: AVATARS.ada },
-    text: 'Five seconds of test pattern. The player should advance when it ends, not on a timer.',
+    title: 'Five seconds of test pattern',
+    text: 'The player should advance when this ends, not on a timer.',
+    replies: [
+      { author: { name: 'u/sync', handle: 'u/sync' }, text: 'Colour bars still beat most of what is on television.' },
+      { author: { name: 'u/vsync', handle: 'u/vsync' }, text: 'Audio is a 330Hz sine, in case anyone unmutes.' },
+      { author: { name: 'u/raster', handle: 'u/raster' }, text: 'Good test card.' },
+    ],
     media: [{ type: 'video', url: 'mock/sample-video.mp4', aspectRatio: 16 / 9 }],
     publishedAt: '2026-11-27T18:00:00Z',
     originalUrl: 'https://www.reddit.com/r/videos/comments/mock2/',

@@ -9,7 +9,8 @@
  * only does DOM, timers and input.
  */
 import { dwellFor, needsRefill, progressRatio, stepIndex } from '../core/playback.js';
-import { primaryMediaType } from '../core/schema.js';
+import { primaryMediaType, usableReplies } from '../core/schema.js';
+import { DEFAULT_LAYOUT, LAYOUT_KEY, activeRails, resolveLayout, splitReplies } from '../core/layout.js';
 import { createQueueManager, QUEUE_KEY } from '../core/queue-manager.js';
 import { chromeStorage } from '../storage.js';
 import { MOCK_QUEUE } from './mock-queue.js';
@@ -23,6 +24,8 @@ const PARAMS = new URLSearchParams(location.search);
 const USE_MOCK = PARAMS.has('mock');
 /** `?empty` forces the empty state, which is otherwise awkward to reach on purpose. */
 const FORCE_EMPTY = PARAMS.has('empty');
+/** `?replies=left|right|off|both` overrides the stored layout, for development. */
+const REPLIES_OVERRIDE = PARAMS.get('replies');
 
 const stage = document.getElementById('stage');
 const layers = [...stage.querySelectorAll('.layer')];
@@ -50,6 +53,7 @@ const state = {
   hudTimer: null,
   refillPending: false,
   emptyRetry: null,
+  layout: { ...DEFAULT_LAYOUT },
 };
 
 /* ---- rendering -------------------------------------------------------- */
@@ -68,11 +72,46 @@ function formatWhen(publishedAt) {
   return date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
-/** Build the card for an item. Returns the element plus its <video>, if any. */
+/** One reply card for a rail. */
+function buildReply(reply) {
+  const node = el('div', 'reply');
+  const who = reply.author?.handle || reply.author?.name;
+  if (who) node.append(el('div', 'reply-author', who));
+  node.append(el('p', 'reply-text', reply.text));
+  return node;
+}
+
+/**
+ * Build the card for an item: content in the middle, replies in the rails.
+ * Returns the fragment, the rails actually used, and the <video> if there is
+ * one, so the caller can wire playback to it.
+ */
 function buildCard(item) {
   const type = primaryMediaType(item);
   const fragment = document.createDocumentFragment();
   let video = null;
+
+  const rails = activeRails(state.layout);
+  const { left, right } = splitReplies(usableReplies(item), state.layout);
+
+  const leftRail = el('aside', 'rail rail-left');
+  for (const reply of left) leftRail.append(buildReply(reply));
+  fragment.append(leftRail);
+
+  const content = el('div', `content${state.layout.justifyBody ? ' justify-body' : ''}`);
+
+  const author = el('div', 'author');
+  if (item.author.avatarUrl) {
+    const avatar = el('img');
+    avatar.src = item.author.avatarUrl;
+    avatar.alt = '';
+    author.append(avatar);
+  }
+  const names = el('div', 'author-names');
+  names.append(el('div', 'author-name', item.author.name));
+  if (item.author.handle) names.append(el('div', 'author-handle', item.author.handle));
+  author.append(names);
+  content.append(author);
 
   if (type !== 'none') {
     const media = el('div', 'media');
@@ -89,29 +128,17 @@ function buildCard(item) {
     } else {
       const img = el('img');
       img.src = source.url;
-      img.alt = item.text || 'post image';
+      img.alt = item.text || item.title || 'post image';
       if (type === 'image') img.classList.add('ken-burns');
       media.append(img);
     }
-    fragment.append(media);
+    content.append(media);
   }
 
-  const panel = el('div', 'panel');
-
-  const author = el('div', 'author');
-  if (item.author.avatarUrl) {
-    const avatar = el('img');
-    avatar.src = item.author.avatarUrl;
-    avatar.alt = '';
-    author.append(avatar);
-  }
-  const names = el('div', 'author-names');
-  names.append(el('div', 'author-name', item.author.name));
-  if (item.author.handle) names.append(el('div', 'author-handle', item.author.handle));
-  author.append(names);
-  panel.append(author);
-
-  if (item.text) panel.append(el('p', 'post-text', item.text));
+  const body = el('div', 'content-body');
+  if (item.title) body.append(el('h1', 'post-title', item.title));
+  if (item.text) body.append(el('p', 'post-text', item.text));
+  content.append(body);
 
   const meta = el('div', 'meta');
   const badge = el('span', 'badge', item.platform);
@@ -119,10 +146,23 @@ function buildCard(item) {
   meta.append(badge);
   const when = formatWhen(item.publishedAt);
   if (when) meta.append(el('span', null, when));
-  panel.append(meta);
+  content.append(meta);
 
-  fragment.append(panel);
-  return { fragment, isTextOnly: type === 'none', video };
+  fragment.append(content);
+
+  const rightRail = el('aside', 'rail rail-right');
+  for (const reply of right) rightRail.append(buildReply(reply));
+  fragment.append(rightRail);
+
+  return {
+    fragment,
+    isTextOnly: type === 'none',
+    video,
+    // A rail with nothing in it collapses, so a card without replies is not
+    // squeezed into the middle third of the screen for no reason.
+    showLeft: rails.left && left.length > 0,
+    showRight: rails.right && right.length > 0,
+  };
 }
 
 /* ---- the loop --------------------------------------------------------- */
@@ -139,9 +179,11 @@ function show(index) {
   const incoming = layers[next];
   const outgoing = layers[state.activeLayer];
 
-  const { fragment, isTextOnly, video } = buildCard(item);
+  const { fragment, isTextOnly, video, showLeft, showRight } = buildCard(item);
   incoming.replaceChildren(fragment);
   incoming.classList.toggle('is-text', isTextOnly);
+  incoming.classList.toggle('has-left', showLeft);
+  incoming.classList.toggle('has-right', showRight);
 
   incoming.classList.add('is-active');
   outgoing.classList.remove('is-active');
@@ -405,9 +447,25 @@ function reportPresence() {
   });
 }
 
+/** Layout comes from storage; the URL override exists for development. */
+async function loadLayout() {
+  let stored = null;
+  if (!USE_MOCK) {
+    try {
+      stored = await chromeStorage.get(LAYOUT_KEY, null);
+    } catch {
+      // no extension context; defaults are fine
+    }
+  }
+  const layout = resolveLayout(stored);
+  if (REPLIES_OVERRIDE) layout.replies = resolveLayout({ replies: REPLIES_OVERRIDE }).replies;
+  state.layout = layout;
+}
+
 async function main() {
   mutedFlag.hidden = !state.muted;
   reportPresence();
+  await loadLayout();
 
   const initial = FORCE_EMPTY ? [] : USE_MOCK ? MOCK_QUEUE : await queueManager.all();
   mergeIntoQueue(initial);
@@ -416,7 +474,17 @@ async function main() {
     // The worker writes straight to storage, so new items show up here
     // without the player having to poll.
     chrome.storage.onChanged.addListener((changes, area) => {
-      if (area !== 'local' || !changes[QUEUE_KEY]) return;
+      if (area !== 'local') return;
+
+      // A layout change applies to the next card, not on reload.
+      if (changes[LAYOUT_KEY]) {
+        state.layout = resolveLayout(changes[LAYOUT_KEY].newValue);
+        if (REPLIES_OVERRIDE) {
+          state.layout.replies = resolveLayout({ replies: REPLIES_OVERRIDE }).replies;
+        }
+      }
+
+      if (!changes[QUEUE_KEY]) return;
       const added = mergeIntoQueue(changes[QUEUE_KEY].newValue ?? []);
       if (added && emptyEl.hidden === false) {
         emptyEl.hidden = true;

@@ -142,6 +142,8 @@ with a 307 to the login wall.
       one click away; platforms without a collector are shown dimmed and marked "soon"
 - [x] Brand artwork from Simple Icons (CC0), generated into `src/player/brand-icons.js` by
       `npm run build:icons` — bundled, so the page still makes no network request
+- [ ] Reddit self-text into `text`, so anonymous Reddit cards have a body and not just a
+      headline (shares the post-page visit with Milestone 8)
 
 ### X
 
@@ -189,6 +191,9 @@ yours without a rebuild, and gives the Milestone 6 work somewhere to put its cho
       the same injected-storage pattern as the queue. One definition, like `sources.js`
 - [ ] Playback: dwell time for text and for images, maximum video length, crossfade duration,
       Ken Burns on/off, start muted on/off
+- [ ] Layout: which rails show replies (`both` / `left` / `right` / `off`), how many per rail,
+      and whether the body text is justified — `src/core/layout.js` already defines and
+      validates these; the page just needs to write them
 - [ ] Sources: per-platform on/off (moved from the popup, which keeps the quick toggles),
       per-source weighting in the interleave, and the subreddit list from Milestone 6
 - [ ] Collection: queue cap, seen-window size, refill threshold, cooldowns — each with a floor
@@ -199,6 +204,29 @@ yours without a rebuild, and gives the Milestone 6 work somewhere to put its cho
       next card rather than needing a reload
 - [ ] Every setting falls back to its default when storage holds junk — tested
 - [ ] **Verify by hand:** change each setting and watch the running channel respond
+
+## Milestone 8 — Actually collect replies
+
+The centre/rails layout is built and the schema carries `replies`, but **no collector fills
+them**: today only the mock queue has any. Both platforms keep replies on the post's own page,
+not in the feed, so collecting them means visiting posts — which is exactly the kind of traffic
+the scraping rules exist to limit.
+
+- [ ] Decide the budget first: replies are worth fetching only for posts that will actually be
+      shown. Fetch for the next card or two, not for the whole queue
+- [ ] Reddit: `shreddit-comment` elements on a post page — `author`, `score`, `depth`.
+      Top-level only (`depth="0"`), highest scored first, capped at the rail size
+- [ ] Reddit: collect self-text (`post-body`) into `text` while on the post page, so Reddit
+      cards get a justified body rather than only a headline
+- [ ] X: replies live under `/<handle>/status/<id>`; the same `article[data-testid="tweet"]`
+      selectors apply, minus the first article, which is the post itself
+- [ ] Reuse one background tab for these visits rather than opening one per post, and keep the
+      existing randomized delay between them
+- [ ] Attach replies to the queued item in place (`chrome.storage` update), so a card already
+      queued gains its replies without being re-collected
+- [ ] Degrade quietly: a post whose replies cannot be read still plays, with its rails collapsed
+- [ ] **Verify by hand:** replies appear for live posts, and collecting them does not visibly
+      slow the channel or trip rate limiting
 
 ## Backlog (not MVP)
 
