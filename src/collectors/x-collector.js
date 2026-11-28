@@ -148,7 +148,11 @@ function extractReplies() {
 
       const nameEl = article.querySelector('[data-testid="User-Name"]');
       const nameLines = nameEl ? nameEl.innerText.split('\n').filter(Boolean) : [];
-      const avatarEl = article.querySelector('[data-testid="Tweet-User-Avatar"] img');
+      // One testid is a single point of failure. Every X avatar is served
+      // from /profile_images/, which is the part that does not change.
+      const avatarEl =
+        article.querySelector('[data-testid="Tweet-User-Avatar"] img') ||
+        article.querySelector('img[src*="profile_images"]');
 
       // The action bar's aria-label carries the counts in one string, e.g.
       // "12 replies, 3 reposts, 45 likes, 7890 views". Reading it beats

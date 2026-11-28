@@ -5,7 +5,10 @@
   --line: #262626;
   --text: #f5f5f5;
   --dim: #a3a3a3;
-  --accent: #ec4899;
+  /* GitHub's button green, with its lighter one for small text — the
+     darker green is only 4.28:1 on this background. */
+  --accent: #238636;
+  --accent-text: #3fb950;
 }
 
 * { box-sizing: border-box; }
@@ -42,7 +45,7 @@ section {
 
 h2 { margin: 0 0 4px; font-size: 14px; }
 .note { margin: 0 0 14px; color: var(--dim); font-size: 12px; }
-.note.warn { color: #d4a4bb; }
+.note.warn { color: #a3c9ab; }
 
 .row {
   display: flex;
@@ -100,7 +103,7 @@ button {
 }
 button:hover { border-color: var(--accent); color: var(--text); }
 
-#status { margin: 0; color: var(--accent); font-size: 12px; }
+#status { margin: 0; color: var(--accent-text); font-size: 12px; }
 
 @media (prefers-reduced-motion: no-preference) {
   #status { transition: opacity 0.2s ease; }

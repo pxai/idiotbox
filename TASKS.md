@@ -350,6 +350,23 @@ in `let`s.
 - [ ] **Verify by hand:** leave it running ten minutes. The queue counter should keep climbing
       and the worker console should print a `[feeder]` line for each action
 
+## Milestone 15 — Green, and the person in the right place ✅
+
+- [x] The accent is GitHub's button green `#238636` — progress bar, tile, logo, focus rings.
+      Small text uses `#3fb950`, because the darker green is 4.28:1 on the player background and
+      small text needs 4.5
+- [x] The updated logo tidied and regenerated into the module and the four PNGs.
+      `build-logo.js` now also rejects a fill pinned in a `style` attribute, which is how this
+      one arrived — `currentColor` cannot override it, and the logo renders invisible on a dark
+      page rather than failing loudly
+- [x] The avatar always draws something: an initial under the image, and a dead url removes the
+      image rather than leaving a gap. Reddit never provides one, and X's markup moves
+- [x] X's avatar lookup no longer depends on a single testid — every X avatar is served from
+      `/profile_images/`, which is the part that does not change
+- [x] The author block moved down to sit with the words, right above the title and text
+- [x] Fixed in passing: the media pane collapsed to nothing once it landed in an `auto` grid
+      row. Its image is absolutely positioned, so it has no intrinsic height
+
 ## Backlog (not MVP)
 
 - [ ] Instagram collector (re-add `https://www.instagram.com/*` to `host_permissions` with it)
