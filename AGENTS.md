@@ -131,6 +131,21 @@ a broken stored value must never blank the screen.
 A test asserts the module still matches the SVG, because the failure mode otherwise is silent —
 edit the SVG, forget to regenerate, and the pages keep showing the old art.
 
+## Settings
+
+`src/core/settings.js` is the whole of what a person can change, and `resolveSettings` is the
+only way to read it. Stored values are never trusted: a bad one does not fail loudly, it makes
+the channel unwatchable or makes Idiotbox a nuisance to someone else's site.
+
+- **Add a setting to the record, not beside it.** One key, one shape, one validation pass.
+- **`LIMITS` are not preferences.** The pacing bounds decide how often we touch a site, so the
+  answer cannot be "whatever the slider allows". Out-of-range values are clamped rather than
+  rejected, so a stale or hand-edited record still leaves a working channel.
+- **Show what is in force, not what was typed.** The options page saves the *resolved* record and
+  re-renders from it, so a clamped value snaps back in front of the person.
+- **A default must survive its own validation.** There is a test for this; the failure mode is a
+  default that is quietly clamped on first read and nobody notices for months.
+
 ## Keeping the channel fed
 
 A queue filled only when it runs dry repeats itself; one filled without limits is a scraper.

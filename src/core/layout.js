@@ -5,7 +5,6 @@
  * (Milestone 7) will write the configuration this reads.
  */
 
-export const LAYOUT_KEY = 'layout';
 
 /**
  * Where replies go.

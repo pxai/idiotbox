@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Idiotbox settings</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <header class="brand">
+      <span id="logo" class="brand-logo"></span>
+      <div>
+        <h1>Idiotbox</h1>
+        <p class="tagline">Settings are saved as you change them.</p>
+      </div>
+    </header>
+
+    <main>
+      <section>
+        <h2>Sources</h2>
+        <p class="note">Which feeds the channel draws from.</p>
+        <div id="sources" class="checks"></div>
+      </section>
+
+      <section>
+        <h2>Subreddits</h2>
+        <p class="note">
+          Reddit has no trends page, so these are its topics — the channel rotates through them.
+          One per line, or separated by commas.
+        </p>
+        <textarea id="subreddits" rows="4" spellcheck="false"></textarea>
+        <p class="hint" id="subreddits-hint"></p>
+      </section>
+
+      <section>
+        <h2>Layout</h2>
+        <p class="note">Where the replies sit around the post.</p>
+        <label class="row">
+          <span>Replies</span>
+          <select id="layout-replies">
+            <option value="around">Around the post</option>
+            <option value="both">Both sides</option>
+            <option value="left">Left only</option>
+            <option value="right">Right only</option>
+            <option value="off">Hidden</option>
+          </select>
+        </label>
+        <label class="row">
+          <span>Replies per side</span>
+          <input id="layout-max" type="number" min="1" max="3" step="1" />
+        </label>
+        <label class="row check">
+          <input id="layout-justify" type="checkbox" />
+          <span>Justify the body text</span>
+        </label>
+      </section>
+
+      <section>
+        <h2>Timing</h2>
+        <p class="note">
+          A text card stays for as long as it takes to read. These set the floor, the ceiling and
+          the reading speed.
+        </p>
+        <div id="timing" class="fields"></div>
+      </section>
+
+      <section>
+        <h2>Collecting</h2>
+        <p class="note warn">
+          These decide how often Idiotbox touches a site. They are capped on purpose: the ceilings
+          are a backstop, not a target, and a healthy queue means it does nothing at all.
+        </p>
+        <div id="feed" class="fields"></div>
+      </section>
+
+      <footer>
+        <button id="reset" type="button">Reset everything to defaults</button>
+        <p id="status" role="status"></p>
+      </footer>
+    </main>
+
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

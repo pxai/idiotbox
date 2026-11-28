@@ -180,30 +180,30 @@ with a 307 to the login wall.
 - [ ] Normal window, both signed in: unchanged from Milestone 5
 - [ ] Reddit signed out, X signed in: a mixed playlist, with Reddit coming from `r/popular`
 
-## Milestone 7 — Settings page
+## Milestone 7 — Settings page ✅
 
-Everything tunable is a constant in a source file today. A settings page makes the channel
+Everything tunable used to be a constant in a source file. The settings page makes the channel
 yours without a rebuild, and gives the Milestone 6 work somewhere to put its choices.
 
-- [ ] `options_ui` in the manifest (`open_in_tab: false`), `src/options/options.html|css|js`,
-      and a link to it from the popup
-- [ ] `src/core/settings.js` — defaults, validation and merge, pure and unit-tested, read through
+- [x] `options_ui` in the manifest (`open_in_tab: true` — it is a page, not a dialog),
+      `src/options/options.html|css|js`, and a Settings link in the popup
+- [x] `src/core/settings.js` — defaults, validation and merge, pure and unit-tested, read through
       the same injected-storage pattern as the queue. One definition, like `sources.js`
-- [ ] Playback: dwell time for text and for images, maximum video length, crossfade duration,
-      Ken Burns on/off, start muted on/off
-- [ ] Layout: how replies are arranged (`around` / `both` / `left` / `right` / `off`), how many
-      per side, and whether the body text is justified — `src/core/layout.js` already defines
-      and validates these; the page just needs to write them
-- [ ] Sources: per-platform on/off (moved from the popup, which keeps the quick toggles),
-      per-source weighting in the interleave, and the subreddit list from Milestone 6
-- [ ] Collection: queue cap, seen-window size, refill threshold, and the feeder's pacing
-      (`DEFAULT_FEED_POLICY`) — each with a floor the UI enforces, because these are the values
-      that decide whether Idiotbox is a polite visitor to a site or not
-- [ ] Sources: whether to feed from trends, the timeline, or both
+- [x] Playback: the dwell floor and ceiling, reading speed, picture time, video cap
+- [ ] Playback, still missing: crossfade duration, Ken Burns on/off, start muted on/off
+- [x] Layout: how replies are arranged, how many per side, and whether the body is justified
+- [x] Sources: per-platform on/off, on both the options page and the popup's quick toggles
+- [ ] Sources, still missing: per-source weighting in the interleave
+- [x] Collection: the feeder's pacing, each clamped by `LIMITS` — these decide whether
+      Idiotbox is a polite visitor to a site, so they are capped in the core, not in the UI
 - [ ] Data: show what is stored (queue size, seen ids), "clear seen history" and "clear queue"
-- [ ] The player reads settings live (`chrome.storage.onChanged`), so a change applies to the
+- [x] Subreddits: typed however people type lists, deduped case-insensitively, capped at 12,
+      and an emptied list restores the defaults rather than silencing Reddit
+- [x] The player reads settings live (`chrome.storage.onChanged`), so a change applies to the
       next card rather than needing a reload
-- [ ] Every setting falls back to its default when storage holds junk — tested
+- [x] Every setting falls back to its default when storage holds junk — 20 tests say so
+- [x] The page shows what is *in force*: it saves the resolved record and re-renders from it,
+      so a clamped value snaps back in front of you
 - [ ] **Verify by hand:** change each setting and watch the running channel respond
 
 ## Milestone 8 — Actually collect replies
@@ -276,7 +276,7 @@ only from it circles.
 - [x] Reddit: subreddits are the equivalent of trends and cost no page load to "discover", so
       the feeder now rotates a mixed list — `{platform, query}` either way, round-robined so
       neither platform monopolises the channel. `/top/?t=day`, for the same reason X asks for Top
-- [ ] Let the settings page choose the subreddits; `DEFAULT_SUBREDDITS` is a starting list
+- [x] The settings page chooses the subreddits; `DEFAULT_SUBREDDITS` is the starting list
 - [ ] **Verify by hand:** leave it running an hour. The channel should never repeat or stall, and
       the service worker log should show far fewer actions than the ceilings allow
 
@@ -314,6 +314,15 @@ Three things were wrong the moment this met a live timeline, none of which the m
 - [x] A test fails if the SVG and the generated module drift apart
 - [x] `?empty` now works outside the extension — the player no longer assumes `chrome.*` exists,
       which is what the dev flags are for
+
+## Milestone 13 — Settings, the rest
+
+- [ ] Timing per source — a Reddit text wall and a one-line post are already timed apart, but
+      someone may want video capped shorter than X allows
+- [ ] A "what is it doing" panel: the feeder's last few actions and the next one due. The
+      service worker console has this and nobody should need the console
+- [ ] Per-platform topic lists for X, so trends can be excluded as well as followed
+- [ ] **Verify by hand:** change the pacing, watch the worker log obey it
 
 ## Backlog (not MVP)
 

@@ -10,7 +10,8 @@
  */
 import { dwellFor, needsRefill, progressRatio, stepIndex } from '../core/playback.js';
 import { primaryMediaType, usableReplies } from '../core/schema.js';
-import { DEFAULT_LAYOUT, LAYOUT_KEY, arrangeReplies, resolveLayout } from '../core/layout.js';
+import { DEFAULT_LAYOUT, arrangeReplies } from '../core/layout.js';
+import { DEFAULT_SETTINGS, SETTINGS_KEY, resolveSettings } from '../core/settings.js';
 import { formatCount, rankReplies } from '../core/replies.js';
 import { createQueueManager, QUEUE_KEY } from '../core/queue-manager.js';
 import { chromeStorage } from '../storage.js';
@@ -73,6 +74,7 @@ const state = {
   refillPending: false,
   emptyRetry: null,
   layout: { ...DEFAULT_LAYOUT },
+  settings: { ...DEFAULT_SETTINGS },
   repliesRequested: new Set(),
   feedTimer: null,
 };
@@ -245,7 +247,7 @@ function show(index) {
 
   state.activeLayer = next;
   state.index = index;
-  state.dwell = dwellFor(item);
+  state.dwell = dwellFor(item, state.settings.timing);
   state.elapsedBefore = 0;
   state.startedAt = performance.now();
 
@@ -571,24 +573,31 @@ function reportPresence() {
 }
 
 /** Layout comes from storage; the URL override exists for development. */
-async function loadLayout() {
+async function loadSettings() {
   let stored = null;
   if (!USE_MOCK) {
     try {
-      stored = await chromeStorage.get(LAYOUT_KEY, null);
+      stored = await chromeStorage.get(SETTINGS_KEY, null);
     } catch {
       // no extension context; defaults are fine
     }
   }
-  const layout = resolveLayout(stored);
-  if (REPLIES_OVERRIDE) layout.replies = resolveLayout({ replies: REPLIES_OVERRIDE }).replies;
-  state.layout = layout;
+  applySettings(resolveSettings(stored));
+}
+
+/** Adopt a settings record: layout for the next card, timing for the one after. */
+function applySettings(settings) {
+  state.settings = settings;
+  state.layout = { ...settings.layout };
+  // A dev flag beats the stored setting, so a layout can be tried without
+  // changing what the channel is actually set to.
+  if (REPLIES_OVERRIDE) state.layout.replies = REPLIES_OVERRIDE;
 }
 
 async function main() {
   mutedFlag.hidden = !state.muted;
   reportPresence();
-  await loadLayout();
+  await loadSettings();
 
   const stored = IN_EXTENSION ? await queueManager.all() : [];
   const initial = FORCE_EMPTY ? [] : USE_MOCK ? MOCK_QUEUE : stored;
@@ -600,13 +609,8 @@ async function main() {
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== 'local') return;
 
-      // A layout change applies to the next card, not on reload.
-      if (changes[LAYOUT_KEY]) {
-        state.layout = resolveLayout(changes[LAYOUT_KEY].newValue);
-        if (REPLIES_OVERRIDE) {
-          state.layout.replies = resolveLayout({ replies: REPLIES_OVERRIDE }).replies;
-        }
-      }
+      // Settings apply to the next card rather than interrupting this one.
+      if (changes[SETTINGS_KEY]) applySettings(resolveSettings(changes[SETTINGS_KEY].newValue));
 
       if (!changes[QUEUE_KEY]) return;
       const added = mergeIntoQueue(changes[QUEUE_KEY].newValue ?? []);
