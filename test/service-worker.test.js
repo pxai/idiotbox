@@ -33,6 +33,7 @@ function fakeChrome({ storage = new Map(), page = {} } = {}) {
   const tabs = new Map();
   let nextTabId = 100;
   const created = [];
+  const scripted = [];
 
   const chrome = {
     runtime: {
@@ -48,8 +49,8 @@ function fakeChrome({ storage = new Map(), page = {} } = {}) {
         if (!tabs.has(id)) throw new Error('No tab with id');
         return tabs.get(id);
       },
-      create: async ({ url }) => {
-        const tab = { id: (nextTabId += 1), url, status: 'complete' };
+      create: async ({ url, pinned = false, active = true }) => {
+        const tab = { id: (nextTabId += 1), url, pinned, active, status: 'complete' };
         tabs.set(tab.id, tab);
         created.push(tab);
         // A real tab finishes loading a moment later, and the worker waits
@@ -81,14 +82,15 @@ function fakeChrome({ storage = new Map(), page = {} } = {}) {
       // Injected functions are identified by name, and answered with canned
       // page data: what matters here is the worker's own behaviour. A
       // function stands in for a page that changes as you scroll.
-      executeScript: async ({ func }) => {
+      executeScript: async ({ target, func }) => {
+        if (target?.tabId !== undefined) scripted.push(target.tabId);
         const answer = page[func.name];
         return [{ result: typeof answer === 'function' ? answer() : (answer ?? null) }];
       },
     },
   };
 
-  return { chrome, listeners, storage, created, tabs };
+  return { chrome, listeners, storage, created, tabs, scripted };
 }
 
 /** One post, as the X page scraper would hand it over. */
@@ -401,4 +403,45 @@ test('cards the viewer watched are dropped, so reopening does not replay them', 
   for (const id of watched) {
     assert.ok(!left.includes(id), `${id} should have been dropped from the queue`);
   }
+});
+
+/* ---- how many tabs the user has to look at ----------------------------- */
+
+test('collecting both platforms, topics and replies uses one tab', async () => {
+  // It used to keep a tab per platform plus a work tab, and prefer any tab
+  // the user already had open — so a session meant three pinned tabs of
+  // ours, and a page scrolling under the user while they read it.
+  const world = fakeChrome({
+    page: {
+      ...pageWithPosts,
+      extractTopics: [['1', '·', 'Sports · Trending', 'Alavés']],
+      extractReplies: [{ text: 'a reply', handle: '@a', name: 'A', metricsLabel: '3 likes' }],
+    },
+  });
+  const send = await boot(world, 20);
+
+  await send({ type: 'PLAYER_READY' });
+  await send({ type: 'REQUEST_MORE_CONTENT', remaining: 0 });
+
+  const [first] = world.storage.get('queue') ?? [];
+  await send({ type: 'REQUEST_REPLIES', id: first.id });
+
+  assert.equal(world.created.length, 1, `opened ${world.created.length} tabs: ${world.created.map((t) => t.url).join(', ')}`);
+  assert.equal(world.created[0].pinned, true, 'the tab must be pinned, out of the way');
+  assert.equal(world.tabs.get(world.created[0].id).muted, true, 'and muted: no autoplay audio');
+});
+
+test('a tab the user opened is never used for collection', async () => {
+  // Scrolling someone's own page while they are reading it is not gentle,
+  // whatever it saves in page loads.
+  const world = fakeChrome({ page: pageWithPosts });
+  const theirs = { id: 4242, url: 'https://x.com/home', status: 'complete' };
+  world.tabs.set(theirs.id, theirs);
+
+  const send = await boot(world, 21);
+  await send({ type: 'PLAYER_READY' });
+  await send({ type: 'REQUEST_MORE_CONTENT', remaining: 0 });
+
+  assert.ok(world.created.length >= 1, 'it should open its own tab instead');
+  assert.ok(!world.scripted.includes(theirs.id), 'their tab must never be scripted');
 });

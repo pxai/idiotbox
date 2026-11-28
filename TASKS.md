@@ -406,6 +406,20 @@ in `let`s.
       yields 20 replies with handles, avatars and like counts. The reply
       selectors were never wrong — the retry latch was
 
+## Milestone 19 — One tab ✅
+
+- [x] It kept a tab per platform *plus* a work tab, and raced to open more:
+      collection runs the platforms together, so both found no tab
+      registered and both opened one. That is where the extra pages came
+      from
+- [x] Everything now takes turns on a single tab through `useTab`
+- [x] The tab is muted — `tabs.create` has no option for it, so it takes a
+      follow-up `tabs.update`
+- [x] Tabs the user opened are never touched: no more scrolling a page
+      somebody is reading
+- [x] Tested: collecting both platforms, topics and replies opens exactly
+      one tab, pinned and muted
+
 ## Backlog (not MVP)
 
 - [ ] Instagram collector (re-add `https://www.instagram.com/*` to `host_permissions` with it)
