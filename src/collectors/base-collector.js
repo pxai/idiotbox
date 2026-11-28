@@ -74,6 +74,51 @@ export class BaseCollector {
     return typeof this.page.extractReplies === 'function';
   }
 
+  /** Can it tell us what is trending, and search for it? */
+  get supportsTrends() {
+    return typeof this.page.extractTrends === 'function' && typeof this.searchUrl === 'function';
+  }
+
+  /** The page listing trends, if this platform has one. */
+  get trendsUrl() {
+    return null;
+  }
+
+  /** Where to look for posts about a trend. */
+  // eslint-disable-next-line no-unused-vars
+  searchUrl(trend) {
+    return null;
+  }
+
+  /** Clean a scraped trend cell into a search term, or null to drop it. */
+  // eslint-disable-next-line no-unused-vars
+  normalizeTrend(lines) {
+    return null;
+  }
+
+  /**
+   * Read the trend list off the page the tab is showing.
+   * @returns {Promise<string[]>} search terms, most prominent first
+   */
+  async extractTrends(limit = 12) {
+    if (!this.supportsTrends) return [];
+
+    const raw = (await this.#inject(this.page.extractTrends)) ?? [];
+    const trends = [];
+
+    for (const entry of raw) {
+      try {
+        const name = this.normalizeTrend(entry);
+        if (name && !trends.includes(name)) trends.push(name);
+        if (trends.length >= limit) break;
+      } catch (error) {
+        console.warn(`[${this.platform}] failed to read a trend:`, error.message);
+      }
+    }
+
+    return trends;
+  }
+
   /** Run one of the self-contained page functions in a tab. */
   async #inject(func) {
     const [result] = await chrome.scripting.executeScript({ target: { tabId: this.tabId }, func });

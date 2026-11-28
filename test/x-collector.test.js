@@ -2,9 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isValidItem } from '../src/core/schema.js';
 import {
+  cleanTrendName,
   normalizeXPost,
   normalizeXReply,
   statusIdFrom,
+  trendSearchUrl,
   XCollector,
 } from '../src/collectors/x-collector.js';
 
@@ -136,4 +138,41 @@ test('XCollector declares reply support and keeps it self-contained', () => {
   const collector = new XCollector();
   assert.equal(collector.supportsReplies, true);
   assert.equal(typeof new Function(`return (${collector.page.extractReplies.toString()})`)(), 'function');
+});
+
+/* ---- trends ------------------------------------------------------------ */
+
+test('a trend cell yields its name, not its category or post count', () => {
+  assert.equal(cleanTrendName(['Trending in Technology', 'Manifest V3', '4,215 posts']), 'Manifest V3');
+  assert.equal(cleanTrendName(['Sports · Trending', '#ChampionsLeague', '182K posts']), '#ChampionsLeague');
+  assert.equal(cleanTrendName(['Technology', 'WebAssembly', '1,002 posts']), 'WebAssembly');
+  assert.equal(cleanTrendName(['LIVE', 'Election Night', '2.1M posts']), 'Election Night');
+});
+
+test('a cell with nothing usable yields null', () => {
+  assert.equal(cleanTrendName(['12.5K posts']), null);
+  assert.equal(cleanTrendName(['Trending in Politics']), null);
+  assert.equal(cleanTrendName([]), null);
+  assert.equal(cleanTrendName(undefined), null);
+});
+
+test('trend search asks for Top, not Latest', () => {
+  // The point of searching a trend is what people engaged with.
+  assert.equal(trendSearchUrl('WebAssembly'), 'https://x.com/search?q=WebAssembly&f=top');
+});
+
+test('trend search encodes hashtags and spaces', () => {
+  assert.equal(trendSearchUrl('#Champions League'), 'https://x.com/search?q=%23Champions%20League&f=top');
+});
+
+test('an empty trend has no url', () => {
+  assert.equal(trendSearchUrl('   '), null);
+  assert.equal(trendSearchUrl(null), null);
+});
+
+test('XCollector declares trend support', () => {
+  const collector = new XCollector();
+  assert.equal(collector.supportsTrends, true);
+  assert.match(collector.trendsUrl, /^https:\/\/x\.com\//);
+  assert.equal(typeof new Function(`return (${collector.page.extractTrends.toString()})`)(), 'function');
 });

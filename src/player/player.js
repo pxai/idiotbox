@@ -23,6 +23,13 @@ const HUD_IDLE_MS = 3_000;
 const EMPTY_RETRY_MS = 30_000;
 /** How many cards ahead to fetch replies for. Each one costs a page load. */
 const REPLY_PREFETCH_AHEAD = 2;
+/**
+ * How often to let the worker decide whether anything is worth collecting.
+ * A tick is not an action: the worker's own pacing rules decide that, and
+ * most ticks do nothing. This is what keeps the queue filling while a card
+ * plays, instead of only when the channel has already run dry.
+ */
+const FEED_TICK_MS = 10_000;
 const PARAMS = new URLSearchParams(location.search);
 const USE_MOCK = PARAMS.has('mock');
 /** `?empty` forces the empty state, which is otherwise awkward to reach on purpose. */
@@ -58,6 +65,7 @@ const state = {
   emptyRetry: null,
   layout: { ...DEFAULT_LAYOUT },
   repliesRequested: new Set(),
+  feedTimer: null,
 };
 
 /* ---- rendering -------------------------------------------------------- */
@@ -490,6 +498,33 @@ function showEmptyIfIdle(reply) {
 
 /* ---- start ------------------------------------------------------------ */
 
+/**
+ * Keep the worker thinking about the queue while the channel plays.
+ * Ticks stop when the tab is hidden — the worker refuses to collect then
+ * anyway, and there is no point waking it to be told so.
+ */
+function startFeeding() {
+  if (USE_MOCK || FORCE_EMPTY || state.feedTimer) return;
+
+  const tick = () => {
+    if (document.hidden) return;
+    const remaining = Math.max(0, queue.length - (state.index + 1));
+    chrome.runtime.sendMessage({ type: 'FEED_TICK', remaining }).then(
+      (reply) => {
+        if (reply?.action) {
+          console.info(`[idiotbox] fed: ${reply.action}`, reply.added ?? reply.trends ?? '');
+        }
+      },
+      () => {
+        /* worker asleep; the next tick wakes it */
+      },
+    );
+  };
+
+  state.feedTimer = setInterval(tick, FEED_TICK_MS);
+  tick();
+}
+
 /** Let the worker know whether anybody is actually watching. */
 function reportPresence() {
   if (USE_MOCK) return;
@@ -502,6 +537,8 @@ function reportPresence() {
   });
 
   window.addEventListener('pagehide', () => {
+    clearInterval(state.feedTimer);
+    state.feedTimer = null;
     chrome.runtime.sendMessage({ type: 'PLAYER_CLOSED' }).catch(() => {});
   });
 }
@@ -553,6 +590,7 @@ async function main() {
   }
 
   showHud();
+  startFeeding();
   // Start the loop even on an empty queue: tick() idles until a card is up,
   // so items arriving later start playing instead of freezing on card one.
   state.frame = requestAnimationFrame(tick);

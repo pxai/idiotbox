@@ -15,6 +15,7 @@ import { createQueueManager } from '../core/queue-manager.js';
 import { createDeduplicator } from '../core/deduplicator.js';
 import { interleave } from '../core/playlist.js';
 import { randomDelay } from '../collectors/base-collector.js';
+import { planNextAction, pruneHistory } from '../core/feeder.js';
 import { DEFAULT_SOURCES } from '../core/sources.js';
 import { chromeStorage } from '../storage.js';
 
@@ -96,12 +97,12 @@ function waitForLoad(tabId, timeoutMs = 15_000) {
  * open one pinned and muted so it stays out of the way.
  */
 async function findOrOpenTab(collector) {
-  // Exclude our own reply tab: it sits on a post page, which matches the same
-  // URL patterns, and scraping (or scrolling) that instead of a feed would be
-  // both wrong and rude.
-  const replyTabId = ownTabs.get(REPLY_TAB_KEY);
+  // Exclude our own work tab: it sits on a post or search page, which matches
+  // the same URL patterns, and scraping (or scrolling) that instead of a feed
+  // would be both wrong and rude.
+  const workTabId = ownTabs.get(WORK_TAB_KEY);
   const open = (await chrome.tabs.query({ url: collector.urlPatterns })).filter(
-    (tab) => tab.id !== replyTabId,
+    (tab) => tab.id !== workTabId,
   );
   if (open.length) return open[0];
 
@@ -209,15 +210,19 @@ async function collectAll({ urgent = false } = {}) {
  *  - one post at a time, with a floor between them.
  */
 const REPLY_COOLDOWN_MS = 10_000;
-const REPLY_TAB_KEY = '__replies';
+const WORK_TAB_KEY = '__work';
 const MAX_REPLIES = 8;
 
 let lastReplyRun = 0;
 let replyInFlight = false;
 
-/** Our own tab for post pages, created on first use and reused after. */
-async function replyTab(url) {
-  const existing = ownTabs.get(REPLY_TAB_KEY);
+/**
+ * The one tab Idiotbox navigates: post pages, the trends page, trend
+ * searches. Created on first use, reused after, and closed with the rest
+ * when the player goes away. A tab the user opened is never touched.
+ */
+async function workTab(url) {
+  const existing = ownTabs.get(WORK_TAB_KEY);
 
   if (existing) {
     try {
@@ -226,12 +231,12 @@ async function replyTab(url) {
       await waitForLoad(existing);
       return existing;
     } catch {
-      ownTabs.delete(REPLY_TAB_KEY);
+      ownTabs.delete(WORK_TAB_KEY);
     }
   }
 
   const tab = await chrome.tabs.create({ url, pinned: true, active: false });
-  ownTabs.set(REPLY_TAB_KEY, tab.id);
+  ownTabs.set(WORK_TAB_KEY, tab.id);
   await waitForLoad(tab.id);
   return tab.id;
 }
@@ -243,7 +248,10 @@ async function replyTab(url) {
 async function collectRepliesFor(itemId) {
   if (!playerIsWatching()) return { attached: 0, reason: 'player not watching' };
   if (replyInFlight) return { attached: 0, reason: 'busy' };
-  if (Date.now() - lastReplyRun < REPLY_COOLDOWN_MS) return { attached: 0, reason: 'cooling down' };
+  // The feeder paces itself; this floor is for the player's direct requests.
+  if (!feedInFlight && Date.now() - lastReplyRun < REPLY_COOLDOWN_MS) {
+    return { attached: 0, reason: 'cooling down' };
+  }
 
   const item = (await queue.all()).find((queued) => queued.id === itemId);
   if (!item) return { attached: 0, reason: 'not queued' };
@@ -257,7 +265,7 @@ async function collectRepliesFor(itemId) {
   lastReplyRun = Date.now();
 
   try {
-    const tabId = await replyTab(item.originalUrl);
+    const tabId = await workTab(item.originalUrl);
     // Let the thread render before reading it.
     await new Promise((resolve) => setTimeout(resolve, randomDelay()));
 
@@ -277,6 +285,121 @@ async function collectRepliesFor(itemId) {
     return { attached: 0, reason: error.message };
   } finally {
     replyInFlight = false;
+  }
+}
+
+/* ---- the feeder -------------------------------------------------------- */
+
+/**
+ * The channel has to keep filling while it plays, or it gives you ten posts
+ * and then repeats. The player ticks; `planNextAction` decides whether
+ * anything is due and what; this carries out at most one action per tick.
+ *
+ * Breadth comes from trends: the home timeline is one finite page, so a
+ * channel fed only from it circles. Searching a trend's Top posts brings in
+ * things worth watching that the timeline never had.
+ */
+const TRENDS_KEY = 'trends';
+const TRENDS_PLATFORM = 'x';
+
+let feedHistory = [];
+let trendCursor = 0;
+let feedInFlight = false;
+
+/** Navigate our own tab and read the trend list. */
+async function collectTrends() {
+  const collector = collectors[TRENDS_PLATFORM]?.();
+  if (!collector?.supportsTrends) return { reason: 'trends unsupported' };
+
+  const tabId = await workTab(collector.trendsUrl);
+  await new Promise((resolve) => setTimeout(resolve, randomDelay()));
+  if (!playerIsWatching()) return { reason: 'player not watching' };
+
+  collector.bindTo(tabId);
+  const names = await collector.extractTrends();
+  await chromeStorage.set(TRENDS_KEY, { names, fetchedAt: Date.now() });
+
+  return { trends: names.length };
+}
+
+/** Search one trend's Top posts and queue what is new. */
+async function collectTrend(trend) {
+  const collector = collectors[TRENDS_PLATFORM]?.();
+  const url = collector?.searchUrl?.(trend);
+  if (!url) return { added: 0, reason: 'no search url' };
+
+  const tabId = await workTab(url);
+  await new Promise((resolve) => setTimeout(resolve, randomDelay()));
+  if (!playerIsWatching()) return { added: 0, reason: 'player not watching' };
+
+  collector.bindTo(tabId);
+  const items = await collector.extractVisibleItems();
+  const fresh = await dedup.filterNew(items);
+  const { added } = await queue.append(fresh);
+  await dedup.markSeen(fresh);
+
+  return { added, trend };
+}
+
+/** The next queued card, within reach of the player, that has no replies yet. */
+async function nextItemNeedingReplies() {
+  const items = await queue.all();
+  return items.find(
+    (item) =>
+      !item.repliesFetchedAt &&
+      !item.replies?.length &&
+      collectors[item.platform]?.()?.supportsReplies,
+  );
+}
+
+/** One tick: do at most one thing, if the policy says anything is due. */
+async function runFeedTick(remaining) {
+  if (feedInFlight) return { ok: true, action: null, reason: 'busy' };
+
+  const now = Date.now();
+  feedHistory = pruneHistory(feedHistory, now);
+
+  const items = await queue.all();
+  const pending = await nextItemNeedingReplies();
+
+  const plan = planNextAction({
+    now,
+    playerWatching: playerIsWatching(),
+    inFlight: feedInFlight || replyInFlight,
+    remaining: remaining ?? items.length,
+    queueSize: items.length,
+    trends: await chromeStorage.get(TRENDS_KEY, null),
+    trendCursor,
+    needsReplies: Boolean(pending),
+    history: feedHistory,
+  });
+
+  if (!plan) return { ok: true, action: null };
+
+  feedInFlight = true;
+  feedHistory.push({ type: plan.type, at: now });
+
+  try {
+    switch (plan.type) {
+      case 'trends':
+        return { ok: true, action: 'trends', ...(await collectTrends()) };
+
+      case 'search':
+        trendCursor = plan.nextCursor ?? trendCursor + 1;
+        return { ok: true, action: 'search', ...(await collectTrend(plan.trend)) };
+
+      case 'replies':
+        return { ok: true, action: 'replies', ...(await collectRepliesFor(pending.id)) };
+
+      case 'timeline':
+      default:
+        return { ok: true, action: 'timeline', ...(await collectAll({ urgent: plan.reason })) };
+    }
+  } catch (error) {
+    console.warn('[feeder] tick failed:', error.message);
+    return { ok: false, action: plan.type, reason: error.message };
+  } finally {
+    feedInFlight = false;
   }
 }
 
@@ -308,6 +431,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
       sendResponse({ ok: true });
       return false;
+
+    case 'FEED_TICK':
+      runFeedTick(message.remaining).then(sendResponse);
+      return true;
 
     case 'REQUEST_REPLIES':
       collectRepliesFor(message.id).then((result) => sendResponse({ ok: true, ...result }));
