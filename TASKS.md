@@ -30,19 +30,26 @@ be a single commit. `[x]` = done and verified.
 - [ ] **Verify:** `npm run build`, load `dist/idiotbox/`, popup opens the player, toggles
       survive a popup reopen
 
-## Milestone 2 — Player UI & mock queue
+## Milestone 2 — Player UI & mock queue ✅
 
-- [ ] `src/player/mock-queue.js` — 5 hardcoded `MediaItem`s: 2 text-only, 2 image, 1 video
-- [ ] Render one item: media on stage, author + handle + avatar + platform badge + post text overlay
-- [ ] Dwell timers via `primaryMediaType()`: text 8 s, image 10 s, video `ended` (cap 60 s)
-- [ ] Bottom progress bar driven by the dwell timer; resets on advance
-- [ ] Crossfade between items (~400 ms); no layout jump on aspect-ratio change
-- [ ] Ken Burns slow-zoom on image items (CSS only)
-- [ ] Keyboard: `→` next, `←` previous, `Space` pause/resume (timer **and** video), `M` mute,
-      `F` fullscreen, `O` open `originalUrl` in a new tab
-- [ ] Minimal HUD: show controls on key/mouse activity, fade out after ~3 s idle
-- [ ] Unit-test the dwell-time and advance logic by extracting it into a pure function
-- [ ] **Verify:** by hand, full loop through the 5 mock items with every shortcut
+- [x] `src/player/mock-queue.js` — 5 hardcoded `MediaItem`s: 2 text-only, 2 image, 1 video.
+      Self-contained (inline SVG data URIs + `src/player/mock/sample-video.mp4`) so the player
+      makes no network request. **Delete both when Milestone 3 lands.**
+- [x] `src/core/playback.js` — `dwellFor()`, `stepIndex()`, `progressRatio()`, `needsRefill()`,
+      pure and unit-tested (9 tests)
+- [x] Render one item: media on stage, author + handle + avatar + platform badge + text + timestamp
+- [x] Dwell timers: text 8 s, image/gif 10 s, video `ended` with a 60 s cap
+- [x] Bottom progress bar; videos drive it from their own clock, everything else from the timer
+- [x] Crossfade between items (400 ms, two swapped layers); media letterboxes, no crop, no jump
+- [x] Ken Burns slow-zoom on image cards (CSS only, pauses with the player,
+      disabled under `prefers-reduced-motion`)
+- [x] Keyboard: `→` `←` `Space` `M` `F` `O`
+- [x] Minimal HUD: position, paused/muted flags, key hints; fades out after 3 s idle
+- [x] Empty state for an empty queue
+- [x] Video starts muted (Chrome blocks autoplay with sound); `M` unmutes
+- [x] Stalled/failed video advances instead of freezing the channel
+- [x] **Verified** in Chrome against a local server: all 5 cards, both image orientations,
+      auto-advance, video advancing on `ended` (~5 s, not the cap), wrap-around, no console errors
 
 ## Milestone 3 — First collector (X)
 

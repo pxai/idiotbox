@@ -7,9 +7,34 @@
     <link rel="stylesheet" href="player.css" />
   </head>
   <body>
-    <main id="stage">
-      <p id="placeholder">Idiotbox — no content yet.</p>
+    <main id="stage" aria-live="polite">
+      <!-- Two layers, swapped on every advance, so one can fade out while the other fades in. -->
+      <section class="layer is-active" data-layer="a"></section>
+      <section class="layer" data-layer="b"></section>
     </main>
+
+    <div id="empty" hidden>
+      <p class="empty-title">Nothing to play yet</p>
+      <p class="empty-hint">Open a feed you are logged in to, then reopen Idiotbox.</p>
+    </div>
+
+    <div id="hud">
+      <div class="hud-left">
+        <span id="position"></span>
+        <span id="paused-flag" hidden>Paused</span>
+        <span id="muted-flag" hidden>Muted</span>
+      </div>
+      <div class="hud-keys">
+        <span><kbd>←</kbd><kbd>→</kbd> skip</span>
+        <span><kbd>Space</kbd> pause</span>
+        <span><kbd>M</kbd> mute</span>
+        <span><kbd>F</kbd> fullscreen</span>
+        <span><kbd>O</kbd> open</span>
+      </div>
+    </div>
+
+    <div id="progress"><div id="progress-fill"></div></div>
+
     <script type="module" src="player.js"></script>
   </body>
 </html>

@@ -3,6 +3,11 @@
   --bg: #0a0a0a;
   --fg: #f5f5f5;
   --muted: #a3a3a3;
+  --accent: #ec4899;
+  --fade: 400ms;
+  /* 10-foot UI: everything scales with the viewport, nothing is in px. */
+  --text-size: clamp(22px, 2.4vw, 46px);
+  --meta-size: clamp(14px, 1.15vw, 22px);
 }
 
 * { box-sizing: border-box; }
@@ -14,17 +19,222 @@ html, body {
   color: var(--fg);
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   overflow: hidden;
+  cursor: none;
 }
 
+body.show-hud { cursor: default; }
+
 #stage {
-  display: grid;
-  place-items: center;
+  position: relative;
   height: 100%;
-  padding: 4vmin;
+}
+
+/* ---- crossfade layers ------------------------------------------------- */
+
+.layer {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 1fr minmax(22rem, 30%);
+  opacity: 0;
+  transition: opacity var(--fade) ease-in-out;
+  pointer-events: none;
+}
+
+.layer.is-active {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* A text-only card has no media pane, so it gets the whole screen. */
+.layer.is-text { grid-template-columns: 1fr; }
+
+/* ---- media ------------------------------------------------------------ */
+
+/* Positioned, not a centering grid: the children need a *definite* box,
+   otherwise `height: 100%` resolves to auto and tall media overflows. */
+.media {
+  position: relative;
+  overflow: hidden;
+  background: #000;
+}
+
+/* Fill the pane and letterbox: small media still scales up to TV size,
+   and tall media is never cropped. */
+.media img,
+.media video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Ken Burns, images only. Starts centred so there is no jump on fade-in. */
+.media img.ken-burns {
+  animation: ken-burns 12s ease-out forwards;
+  will-change: transform;
+}
+
+@keyframes ken-burns {
+  from { transform: scale(1) translate3d(0, 0, 0); }
+  to   { transform: scale(1.08) translate3d(1.5%, -1.5%, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .media img.ken-burns { animation: none; }
+  .layer { transition: none; }
+}
+
+/* ---- side panel ------------------------------------------------------- */
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1.4em;
+  padding: 4vmin 4vmin 7vmin;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.03));
+  min-width: 0;
+}
+
+.layer.is-text .panel {
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  margin: 0 auto;
+  background: none;
+  max-width: min(60ch, 80vw);
+}
+
+.author {
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+  min-width: 0;
+}
+
+.author img {
+  width: clamp(44px, 3.4vw, 72px);
+  height: clamp(44px, 3.4vw, 72px);
+  border-radius: 50%;
+  flex: none;
+  background: #262626;
+}
+
+.author-names { min-width: 0; }
+
+.author-name {
+  font-size: var(--meta-size);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.author-handle {
+  font-size: calc(var(--meta-size) * 0.85);
+  color: var(--muted);
+}
+
+.post-text {
+  font-size: var(--text-size);
+  line-height: 1.35;
+  font-weight: 450;
+  margin: 0;
+  /* Long posts clamp instead of overflowing the stage. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 9;
+  overflow: hidden;
+}
+
+.meta {
+  display: flex;
+  align-items: center;
+  gap: 0.8em;
+  font-size: calc(var(--meta-size) * 0.85);
+  color: var(--muted);
+}
+
+.badge {
+  padding: 0.25em 0.7em;
+  border-radius: 999px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: 0.85em;
+  background: #262626;
+  color: var(--fg);
+}
+
+.badge[data-platform="x"] { background: #e7e9ea; color: #0a0a0a; }
+.badge[data-platform="reddit"] { background: #ff4500; color: #fff; }
+.badge[data-platform="instagram"] { background: #d62976; color: #fff; }
+
+/* ---- empty state ------------------------------------------------------ */
+
+#empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  gap: 0.6em;
+}
+
+#empty[hidden] { display: none; }
+.empty-title { font-size: clamp(22px, 2.2vw, 40px); margin: 0; }
+.empty-hint { color: var(--muted); font-size: var(--meta-size); margin: 0; }
+
+/* ---- HUD + progress --------------------------------------------------- */
+
+#hud {
+  position: fixed;
+  inset: auto 0 0 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 2em;
+  padding: 1.2em 2em 1.6em;
+  font-size: calc(var(--meta-size) * 0.8);
+  color: var(--muted);
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.75));
+  opacity: 0;
+  transition: opacity 500ms ease;
+  pointer-events: none;
+}
+
+body.show-hud #hud { opacity: 1; }
+
+.hud-left { display: flex; gap: 1em; align-items: center; }
+#paused-flag, #muted-flag { color: var(--accent); font-weight: 600; }
+#paused-flag[hidden], #muted-flag[hidden] { display: none; }
+
+.hud-keys { display: flex; gap: 1.4em; flex-wrap: wrap; justify-content: flex-end; }
+
+kbd {
+  display: inline-block;
+  min-width: 1.6em;
+  margin-right: 0.25em;
+  padding: 0.15em 0.4em;
+  border: 1px solid #404040;
+  border-radius: 4px;
+  background: #171717;
+  color: var(--fg);
+  font: inherit;
   text-align: center;
 }
 
-#placeholder {
-  color: var(--muted);
-  font-size: clamp(18px, 2.5vw, 28px);
+#progress {
+  position: fixed;
+  inset: auto 0 0 0;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+#progress-fill {
+  height: 100%;
+  width: 0;
+  background: var(--accent);
 }
