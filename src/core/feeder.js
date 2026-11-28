@@ -35,9 +35,16 @@ export const DEFAULT_FEED_POLICY = {
   topicsTtlMs: 15 * 60_000,
   /** Below this many unplayed items, content beats everything else. */
   urgentRemaining: 4,
-  /** Stop fetching content once the queue holds this much. */
+  /**
+   * Stop fetching content once this many *unplayed* items are waiting.
+   *
+   * Unplayed, not queued. The queue only grows — played cards stay in it —
+   * so measuring against its total size meant that once it had ever held
+   * this many, the channel never collected again and replayed the same cards
+   * for ever. That is the single worst bug this project has had.
+   */
   targetQueue: 40,
-  /** Hard stop: never let the queue grow past this. */
+  /** Hard stop: never hoard more unplayed items than this. */
   maxQueue: 200,
 };
 
@@ -50,6 +57,15 @@ const recentCount = (history, now, windowMs) =>
 const lastAt = (history) =>
   (history ?? []).reduce((latest, entry) => Math.max(latest, entry.at), 0);
 
+/** The type of the most recent action, or null if nothing has run yet. */
+const lastType = (history) => {
+  let latest = null;
+  for (const entry of history ?? []) {
+    if (!latest || entry.at >= latest.at) latest = entry;
+  }
+  return latest?.type ?? null;
+};
+
 const lastOfType = (history, type) =>
   (history ?? [])
     .filter((entry) => entry.type === type)
@@ -60,8 +76,7 @@ const lastOfType = (history, type) =>
  * @param {number} state.now
  * @param {boolean} state.playerWatching  nobody watching, nothing collected
  * @param {boolean} state.inFlight        one action at a time
- * @param {number} state.remaining        unplayed items left
- * @param {number} state.queueSize
+ * @param {number} state.remaining        items the player has NOT shown yet
  * @param {{items: unknown[], fetchedAt: number}} [state.topics]
  * @param {number} [state.topicCursor]    where the rotation got to
  * @param {boolean} [state.needsReplies]  an upcoming card has none yet
@@ -75,7 +90,6 @@ export function planNextAction(state, policy = DEFAULT_FEED_POLICY) {
     playerWatching = false,
     inFlight = false,
     remaining = 0,
-    queueSize = 0,
     topics = null,
     topicCursor = 0,
     needsReplies = false,
@@ -90,13 +104,19 @@ export function planNextAction(state, policy = DEFAULT_FEED_POLICY) {
   if (now - lastAt(history) < rules.minGapMs) return null;
   if (recentCount(history, now, 60_000) >= rules.maxPerMinute) return null;
   if (recentCount(history, now, 3_600_000) >= rules.maxPerHour) return null;
-  if (queueSize >= rules.maxQueue) return needsReplies ? { type: 'replies' } : null;
+  if (remaining >= rules.maxQueue) return needsReplies ? { type: 'replies' } : null;
 
   // --- priority ---------------------------------------------------------
   const topicList = topics?.items ?? [];
   const topicsStale = !topics?.fetchedAt || now - topics.fetchedAt > rules.topicsTtlMs;
   const hungry = remaining <= rules.urgentRemaining;
-  const wantsContent = queueSize < rules.targetQueue;
+  const wantsContent = remaining < rules.targetQueue;
+  /**
+   * Enough in hand to spend an action on making cards better rather than
+   * making more of them. Below this, content wins: a channel with replies on
+   * every card and nothing left to play is not a channel.
+   */
+  const comfortable = remaining >= Math.max(rules.urgentRemaining * 3, rules.targetQueue / 2);
 
   const nextTopic = () => {
     const cursor = topicList.length ? topicCursor % topicList.length : 0;
@@ -120,10 +140,32 @@ export function planNextAction(state, policy = DEFAULT_FEED_POLICY) {
   // list before spending actions on searching a stale one.
   if (topicsStale) return { type: 'topics' };
 
-  // Replies matter for cards we are about to show, and the queue is healthy.
-  if (needsReplies) return { type: 'replies' };
+  // Build the buffer back up before decorating it. Replies used to sit above
+  // this, so a queue with any card missing replies — which is most of them,
+  // most of the time — spent every action on replies and never collected.
+  if (!comfortable && wantsContent) return contentAction();
 
-  if (wantsContent) {
+  /*
+   * Comfortable: make the cards we are about to show worth watching — but
+   * never two actions running.
+   *
+   * A reply is one page load for one card, while a content action brings
+   * back a dozen. With a budget of sixty actions an hour and a card every
+   * twelve seconds, letting replies take every action they want spends the
+   * whole hour decorating a queue that empties underneath. Alternating caps
+   * them at half the budget, which leaves enough content to stay ahead.
+   */
+  if (needsReplies && lastType(history) !== 'replies') {
+    return { type: 'replies' };
+  }
+
+  if (wantsContent) return contentAction();
+
+  // Queue is full enough and everything is current: do nothing. Idling is a
+  // feature here, not a gap in the logic.
+  return null;
+
+  function contentAction() {
     // Alternate: a topic search for breadth, the timeline for the accounts
     // and subreddits this person actually follows.
     const searchAge = now - lastOfType(history, 'search');
@@ -131,10 +173,6 @@ export function planNextAction(state, policy = DEFAULT_FEED_POLICY) {
     if (topicList.length && searchAge >= timelineAge) return nextTopic();
     return { type: 'timeline' };
   }
-
-  // Queue is full enough and everything is current: do nothing. Idling is a
-  // feature here, not a gap in the logic.
-  return null;
 }
 
 /** Trim action history to what the pacing rules can still see (an hour). */

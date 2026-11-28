@@ -252,11 +252,20 @@ async function workTab(url) {
  * @returns {Promise<{attached: number, reason?: string}>}
  */
 async function collectRepliesFor(itemId) {
-  if (!(await playerIsWatching())) return { attached: 0, reason: 'player not watching' };
-  if (replyInFlight) return { attached: 0, reason: 'busy' };
+  /*
+   * `retry: true` on everything temporary. The player drops its in-flight
+   * marker only when told to retry, so a plain refusal here meant the card
+   * was never asked about again — and since it asks for two cards on every
+   * advance while this floor is ten seconds, most requests collided and
+   * most cards silently never got replies.
+   */
+  if (!(await playerIsWatching())) {
+    return { attached: 0, reason: 'player not watching', retry: true };
+  }
+  if (replyInFlight) return { attached: 0, reason: 'busy', retry: true };
   // The feeder paces itself; this floor is for the player's direct requests.
   if (!feedInFlight && !(await feedState.cooledDown(REPLY_RUN_KEY, REPLY_COOLDOWN_MS))) {
-    return { attached: 0, reason: 'cooling down' };
+    return { attached: 0, reason: 'cooling down', retry: true };
   }
 
   const item = (await queue.all()).find((queued) => queued.id === itemId);
@@ -276,7 +285,9 @@ async function collectRepliesFor(itemId) {
     await new Promise((resolve) => setTimeout(resolve, randomDelay()));
 
     // The player may have stopped watching during the page load.
-    if (!(await playerIsWatching())) return { attached: 0, reason: 'player not watching' };
+    if (!(await playerIsWatching())) {
+      return { attached: 0, reason: 'player not watching', retry: true };
+    }
 
     collector.bindTo(tabId);
 
@@ -414,27 +425,39 @@ async function collectTopic(topic) {
   return { added, topic: `${topic.platform}/${topic.query}` };
 }
 
-/** The next queued card, within reach of the player, that has no replies yet. */
-async function nextItemNeedingReplies() {
+/**
+ * The next card worth fetching replies for.
+ *
+ * The player says which cards are coming up; those come first. Without that
+ * the search starts at the front of the queue, which is the oldest card —
+ * one the viewer saw ten minutes ago and will not see again soon.
+ */
+async function nextItemNeedingReplies(upcoming = []) {
   const items = await queue.all();
-  return items.find(
-    (item) =>
-      !item.repliesFetchedAt &&
-      !item.replies?.length &&
-      (item.replyAttempts ?? 0) < MAX_REPLY_ATTEMPTS &&
-      collectors[item.platform]?.()?.supportsReplies,
-  );
+  const wants = (item) =>
+    item &&
+    !item.repliesFetchedAt &&
+    !item.replies?.length &&
+    (item.replyAttempts ?? 0) < MAX_REPLY_ATTEMPTS &&
+    collectors[item.platform]?.()?.supportsReplies;
+
+  for (const id of upcoming) {
+    const item = items.find((queued) => queued.id === id);
+    if (wants(item)) return item;
+  }
+
+  return items.find(wants);
 }
 
 /** One tick: do at most one thing, if the policy says anything is due. */
-async function runFeedTick(remaining) {
+async function runFeedTick(remaining, upcoming = []) {
   if (feedInFlight) return { ok: true, action: null, reason: 'busy' };
 
   const now = Date.now();
   const { history, topicCursor } = await feedState.feedView(now);
 
   const items = await queue.all();
-  const pending = await nextItemNeedingReplies();
+  const pending = await nextItemNeedingReplies(upcoming);
   const { feed } = await settings();
 
   const plan = planNextAction({
@@ -517,7 +540,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       // somebody is still watching, instead of refusing to collect for good.
       feedState
         .markWatching(sender.tab?.id ?? null, message.visible !== false)
-        .then(() => runFeedTick(message.remaining))
+        .then(() => runFeedTick(message.remaining, message.upcoming ?? []))
         .then(sendResponse);
       return true;
 

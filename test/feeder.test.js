@@ -10,7 +10,6 @@ const state = (over = {}) => ({
   playerWatching: true,
   inFlight: false,
   remaining: 20,
-  queueSize: 20,
   topics: {
     items: [
       { platform: 'x', query: 'Trend A' },
@@ -62,14 +61,59 @@ test('actions older than a minute no longer count against the ceiling', () => {
 });
 
 test('a full queue stops collection entirely', () => {
-  assert.equal(planNextAction(state({ queueSize: DEFAULT_FEED_POLICY.maxQueue })), null);
+  assert.equal(planNextAction(state({ remaining: DEFAULT_FEED_POLICY.maxQueue })), null);
 });
 
 test('a full queue still allows replies, which add nothing to it', () => {
   const plan = planNextAction(
-    state({ queueSize: DEFAULT_FEED_POLICY.maxQueue, needsReplies: true }),
+    state({ remaining: DEFAULT_FEED_POLICY.maxQueue, needsReplies: true }),
   );
   assert.equal(plan.type, 'replies');
+});
+
+/* ---- the bug that made the channel repeat ------------------------------ */
+
+test('a long-played queue still collects: what counts is what is unplayed', () => {
+  // THE bug. "Have we collected enough" used to be measured against the
+  // whole queue, which only ever grows because played cards stay in it. So
+  // after the first forty posts the channel never collected again and
+  // replayed the same cards for ever.
+  const plan = planNextAction(state({ remaining: 6, queueSize: 5_000 }));
+  assert.ok(plan, 'a queue full of already-seen cards is not a full queue');
+  assert.ok(['timeline', 'search'].includes(plan.type), plan.type);
+});
+
+test('content comes before replies while the buffer is thin', () => {
+  // Replies used to outrank content, and since there is almost always a card
+  // without replies, almost every action went on replies instead of posts.
+  const plan = planNextAction(state({ remaining: 8, needsReplies: true }));
+  assert.ok(['timeline', 'search'].includes(plan.type), `got ${plan.type}`);
+});
+
+test('replies get their turn once there is enough to play', () => {
+  const plan = planNextAction(state({ remaining: 25, needsReplies: true }));
+  assert.equal(plan.type, 'replies');
+});
+
+test('replies never take two actions running', () => {
+  // A reply is one page load for one card; a content action brings back a
+  // dozen. Simulated over an hour, letting replies take every action they
+  // wanted spent 49 of 60 on replies and left the channel empty for 36
+  // minutes of it.
+  const history = [{ type: 'replies', at: NOW - 20_000 }];
+  const plan = planNextAction(state({ remaining: 25, needsReplies: true, history }));
+  assert.ok(['timeline', 'search'].includes(plan.type), `got ${plan.type}`);
+});
+
+test('but a reply after a content action is fine', () => {
+  const history = [{ type: 'timeline', at: NOW - 20_000 }];
+  const plan = planNextAction(state({ remaining: 25, needsReplies: true, history }));
+  assert.equal(plan.type, 'replies');
+});
+
+test('with a comfortable buffer and no reply gaps it keeps topping up', () => {
+  const plan = planNextAction(state({ remaining: 25, needsReplies: false }));
+  assert.ok(['timeline', 'search'].includes(plan.type), `got ${plan.type}`);
 });
 
 /* ---- priority ---------------------------------------------------------- */
@@ -97,50 +141,50 @@ test('a missing topic list is fetched', () => {
 });
 
 test('replies come after content but before idling', () => {
-  const plan = planNextAction(state({ needsReplies: true, queueSize: 10 }));
+  const plan = planNextAction(state({ needsReplies: true, remaining: 25 }));
   assert.equal(plan.type, 'replies');
 });
 
 test('a healthy queue with current topics and no reply gaps does nothing', () => {
   // Idling is the correct answer, not a hole in the logic.
-  const plan = planNextAction(state({ queueSize: DEFAULT_FEED_POLICY.targetQueue }));
+  const plan = planNextAction(state({ remaining: DEFAULT_FEED_POLICY.targetQueue }));
   assert.equal(plan, null);
 });
 
 /* ---- trend rotation ---------------------------------------------------- */
 
 test('searches rotate through the topics', () => {
-  const first = planNextAction(state({ queueSize: 10 }));
+  const first = planNextAction(state({ remaining: 10 }));
   assert.equal(first.topic.query, 'Trend A');
   assert.equal(first.nextCursor, 1);
 
-  const second = planNextAction(state({ queueSize: 10, topicCursor: first.nextCursor }));
+  const second = planNextAction(state({ remaining: 10, topicCursor: first.nextCursor }));
   assert.equal(second.topic.query, 'Trend B');
 });
 
 test('the rotation crosses platforms, so one does not monopolise the channel', () => {
-  const plan = planNextAction(state({ queueSize: 10, topicCursor: 2 }));
+  const plan = planNextAction(state({ remaining: 10, topicCursor: 2 }));
   assert.equal(plan.topic.platform, 'reddit');
 });
 
 test('the rotation wraps rather than running off the end', () => {
-  const plan = planNextAction(state({ queueSize: 10, topicCursor: 7 }));
+  const plan = planNextAction(state({ remaining: 10, topicCursor: 7 }));
   assert.equal(plan.topic.query, 'Trend B');
 });
 
 test('a topic is opaque to the policy, which only rotates it', () => {
   const topics = { items: ['just a string'], fetchedAt: NOW };
-  assert.equal(planNextAction(state({ queueSize: 10, topics })).topic, 'just a string');
+  assert.equal(planNextAction(state({ remaining: 10, topics })).topic, 'just a string');
 });
 
 test('search and timeline alternate for breadth', () => {
   const history = [{ type: 'search', at: NOW - 30_000 }];
-  assert.equal(planNextAction(state({ queueSize: 10, history })).type, 'timeline');
+  assert.equal(planNextAction(state({ remaining: 10, history })).type, 'timeline');
 });
 
 test('with no topics available it falls back to the timeline', () => {
   const topics = { items: [], fetchedAt: NOW };
-  assert.equal(planNextAction(state({ queueSize: 10, topics })).type, 'timeline');
+  assert.equal(planNextAction(state({ remaining: 10, topics })).type, 'timeline');
 });
 
 /* ---- housekeeping ------------------------------------------------------ */

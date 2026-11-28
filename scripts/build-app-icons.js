@@ -5,11 +5,15 @@
  * shells out to ImageMagick, which CI does not have and does not need. The
  * PNGs are committed, so the build and the extension never depend on it.
  *
- * Chrome's toolbar icon is raster only, and at 16px the bare logo turns to
- * mush — thin antennae and a knocked-out screen do not survive the
- * downscale. So the icons are the logo reversed out of a solid tile, which
- * keeps a readable silhouette at every size and reads on a light or dark
- * toolbar alike.
+ * Chrome's icons are raster only, and one treatment does not fit every size:
+ *
+ *   - 48 and 128 are the extension page and the install dialog, where the
+ *     logo reversed out of a solid tile reads as an app icon.
+ *   - 16 and 32 are the toolbar button, where that same tile turns to mush:
+ *     green tile, white outline, green screen and white dots is four
+ *     alternating bands inside sixteen pixels. There the logo is drawn as a
+ *     plain silhouette on transparency, trimmed to fill the square, which
+ *     stays legible on a light or dark toolbar alike.
  *
  * Usage: `node scripts/build-app-icons.js`
  */
@@ -20,7 +24,9 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const SIZES = [16, 32, 48, 128];
+/** Toolbar sizes get the silhouette; the larger sizes get the tile. */
+const TOOLBAR_SIZES = [16, 32];
+const TILE_SIZES = [48, 128];
 const TILE = '#238636';
 const GLYPH = '#ffffff';
 
@@ -50,26 +56,46 @@ ${artwork}
 </g>
 </svg>`;
 
+const plain = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" fill="${TILE}">
+${artwork}
+</svg>`;
+
 const scratch = mkdtempSync(join(tmpdir(), 'idiotbox-icons-'));
 const badgeFile = join(scratch, 'badge.svg');
+const plainFile = join(scratch, 'plain.svg');
 writeFileSync(badgeFile, badge);
+writeFileSync(plainFile, plain);
 
-for (const size of SIZES) {
+/**
+ * Rasterize far larger than needed, then downscale: ImageMagick's SVG
+ * renderer is much kinder to curves that way.
+ */
+function render(file, size, { trim = false } = {}) {
   const out = join(root, 'icons', `icon-${size}.png`);
   execFileSync('magick', [
     '-background',
     'none',
-    // Rasterize far larger than needed, then downscale: ImageMagick's SVG
-    // renderer is much kinder to curves that way.
     '-density',
     '2400',
-    badgeFile,
+    file,
+    // The artwork has margin built in. The tile wants it; the toolbar
+    // silhouette needs every pixel of a 16px square.
+    ...(trim ? ['-trim', '+repage'] : []),
     '-filter',
     'Lanczos',
     '-resize',
+    `${size}x${size}`,
+    '-background',
+    'none',
+    '-gravity',
+    'center',
+    '-extent',
     `${size}x${size}`,
     '-strip',
     out,
   ]);
   console.log(`icons/icon-${size}.png`);
 }
+
+for (const size of TOOLBAR_SIZES) render(plainFile, size, { trim: true });
+for (const size of TILE_SIZES) render(badgeFile, size);

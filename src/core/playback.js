@@ -87,6 +87,43 @@ export function dwellFor(item, timing = DEFAULT_TIMING) {
 }
 
 /**
+ * The next card the viewer has not seen, or -1 if there is none.
+ *
+ * The channel wraps, so without this it walks back over cards it has just
+ * shown while fresh ones sit further down the queue. Pure, because "have I
+ * shown you this already" is the whole difference between a channel and a
+ * loop.
+ *
+ * @param {Array<{id: string}>} queue
+ * @param {number} index where the player is now
+ * @param {Set<string>|{has: Function}} played ids already shown
+ * @returns {number} index of the next unplayed card, or -1
+ */
+export function nextUnplayedIndex(queue, index, played) {
+  if (!Array.isArray(queue) || !queue.length) return -1;
+  const seen = played ?? new Set();
+
+  // Ahead first, so the channel keeps moving forward through the queue.
+  for (let at = index + 1; at < queue.length; at += 1) {
+    if (!seen.has(queue[at]?.id)) return at;
+  }
+  // Then anything missed behind — appended items can land before the
+  // playhead once older ones are trimmed off the front.
+  for (let at = 0; at <= index && at < queue.length; at += 1) {
+    if (!seen.has(queue[at]?.id)) return at;
+  }
+
+  return -1;
+}
+
+/** How many queued cards have never been shown. */
+export function unplayedCount(queue, played) {
+  if (!Array.isArray(queue)) return 0;
+  const seen = played ?? new Set();
+  return queue.reduce((count, item) => count + (seen.has(item?.id) ? 0 : 1), 0);
+}
+
+/**
  * Index of the next/previous card. Wraps in both directions so the channel
  * never dead-ends while the queue is still refilling.
  *
