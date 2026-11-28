@@ -324,6 +324,32 @@ Three things were wrong the moment this met a live timeline, none of which the m
 - [ ] Per-platform topic lists for X, so trends can be excluded as well as followed
 - [ ] **Verify by hand:** change the pacing, watch the worker log obey it
 
+## Milestone 14 — The worker forgot everything ✅
+
+The channel stopped after about six cards and never recovered. The cause was not the collectors
+or the feeder: an **MV3 service worker is killed after roughly 30 seconds of inactivity** and
+restarted with every module-level variable reset, and the worker kept everything that mattered
+in `let`s.
+
+- [x] Presence was a latch set once by `PLAYER_READY`. After the first restart the worker
+      believed nobody was watching and refused to collect anything, for good. It is now a
+      **heartbeat**: the player's tick refreshes it, and it goes stale on its own if the ticks
+      stop, so a restarted worker picks the player up within one tick
+- [x] That also explains the six: with presence false, `collectFrom` returns what is on screen
+      without scrolling — three posts a platform
+- [x] The pacing history reset on every restart, so the per-minute and per-hour ceilings never
+      actually applied. Persisted
+- [x] The topic cursor reset, so the rotation began at the first topic again and again,
+      re-reading posts it had already seen. Persisted
+- [x] The tabs the worker opened were forgotten, so it opened more. Persisted
+- [x] `src/core/feed-state.js` holds all of it behind injected storage, with 15 tests that
+      restart the worker by building a new instance over the same storage
+- [x] `test/service-worker.test.js` — **the worker itself, driven against a fake `chrome`**.
+      It had never been tested at all, and every one of these bugs lived there rather than in
+      the logic the tests did cover
+- [ ] **Verify by hand:** leave it running ten minutes. The queue counter should keep climbing
+      and the worker console should print a `[feeder]` line for each action
+
 ## Backlog (not MVP)
 
 - [ ] Instagram collector (re-add `https://www.instagram.com/*` to `host_permissions` with it)

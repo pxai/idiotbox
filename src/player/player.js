@@ -538,7 +538,9 @@ function startFeeding() {
   const tick = () => {
     if (document.hidden) return;
     const remaining = Math.max(0, queue.length - (state.index + 1));
-    chrome.runtime.sendMessage({ type: 'FEED_TICK', remaining }).then(
+    // `visible` rides along: the worker's presence is a heartbeat, and this
+    // is the heartbeat.
+    chrome.runtime.sendMessage({ type: 'FEED_TICK', remaining, visible: true }).then(
       (reply) => {
         if (reply?.action) {
           console.info(`[idiotbox] fed: ${reply.action}`, reply.added ?? reply.trends ?? '');

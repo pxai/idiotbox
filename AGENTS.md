@@ -146,6 +146,23 @@ the channel unwatchable or makes Idiotbox a nuisance to someone else's site.
 - **A default must survive its own validation.** There is a test for this; the failure mode is a
   default that is quietly clamped on first read and nobody notices for months.
 
+## The service worker forgets everything
+
+An MV3 service worker is **killed after about 30 seconds of inactivity** and restarted on the
+next event with every module-level variable reset. This is not an edge case; it is the normal
+state of affairs, and it has already broken the channel once in a way no unit test caught.
+
+- **Anything the worker must know a minute from now goes in `src/core/feed-state.js`**, never in
+  a `let`. Presence, pacing history, the topic cursor, cooldowns, the tabs we opened.
+- **Presence is a heartbeat, not a latch.** A flag set once by a message is a flag that is false
+  for ever after the first restart. The player ticks; each tick refreshes presence; presence
+  goes stale on its own when the ticks stop.
+- **In-memory is fine only for "right now"** — an action in flight. A restarted worker has none
+  by definition.
+- **Test it against a fake `chrome`.** `test/service-worker.test.js` boots the real worker and
+  restarts it by re-importing the module over the same storage. Pure-module tests cannot see any
+  of this.
+
 ## Keeping the channel fed
 
 A queue filled only when it runs dry repeats itself; one filled without limits is a scraper.

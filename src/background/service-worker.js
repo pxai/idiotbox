@@ -15,7 +15,8 @@ import { createQueueManager } from '../core/queue-manager.js';
 import { createDeduplicator } from '../core/deduplicator.js';
 import { interleave } from '../core/playlist.js';
 import { randomDelay } from '../collectors/base-collector.js';
-import { planNextAction, pruneHistory } from '../core/feeder.js';
+import { planNextAction } from '../core/feeder.js';
+import { createFeedState } from '../core/feed-state.js';
 import { SETTINGS_KEY, resolveSettings } from '../core/settings.js';
 import { chromeStorage } from '../storage.js';
 
@@ -35,24 +36,22 @@ const collectors = {
 const queue = createQueueManager(chromeStorage);
 const dedup = createDeduplicator(chromeStorage);
 
-/** platform -> timestamp of the last run, in memory only. */
-const lastRun = new Map();
-
-/** Tabs this extension opened itself, so it can reuse rather than pile up. */
-const ownTabs = new Map();
-
 /**
- * The player tab, and whether it is actually on screen. Collection only
- * happens for a watching player: no player, no scraping.
+ * Everything the worker has to remember.
+ *
+ * Not module variables: an MV3 service worker is killed after about 30
+ * seconds idle and restarted with every `let` reset. Presence, pacing, the
+ * topic rotation and the tabs we opened all have to outlive that, or the
+ * channel stops after its first few cards and never starts again.
  */
-const player = { tabId: null, visible: false };
+const feedState = createFeedState(chromeStorage);
 
-const playerIsWatching = () => player.tabId !== null && player.visible;
+/** Collection only happens for a watching player: no player, no scraping. */
+const playerIsWatching = () => feedState.isWatching();
 
 /** Close background tabs we opened; the user never asked for them. */
 async function closeOwnTabs() {
-  for (const [platform, tabId] of ownTabs) {
-    ownTabs.delete(platform);
+  for (const tabId of await feedState.takeOwnTabs()) {
     try {
       await chrome.tabs.remove(tabId);
     } catch {
@@ -68,14 +67,11 @@ chrome.runtime.onInstalled.addListener(async () => {
   if (!stored) await chromeStorage.set(SETTINGS_KEY, resolveSettings(null));
 });
 
-chrome.tabs.onRemoved.addListener((tabId) => {
-  for (const [platform, id] of ownTabs) if (id === tabId) ownTabs.delete(platform);
-
-  if (tabId === player.tabId) {
-    player.tabId = null;
-    player.visible = false;
-    closeOwnTabs();
-  }
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  await feedState.forgetTabId(tabId);
+  // markClosed says whether this was the player's tab; only then do the
+  // tabs we opened for it stop being needed.
+  if (await feedState.markClosed(tabId)) await closeOwnTabs();
 });
 
 /** Wait for a freshly opened tab to finish loading. */
@@ -102,18 +98,18 @@ async function findOrOpenTab(collector) {
   // Exclude our own work tab: it sits on a post or search page, which matches
   // the same URL patterns, and scraping (or scrolling) that instead of a feed
   // would be both wrong and rude.
-  const workTabId = ownTabs.get(WORK_TAB_KEY);
+  const workTabId = await feedState.getOwnTab(WORK_TAB_KEY);
   const open = (await chrome.tabs.query({ url: collector.urlPatterns })).filter(
     (tab) => tab.id !== workTabId,
   );
   if (open.length) return open[0];
 
-  const existingOwn = ownTabs.get(collector.platform);
+  const existingOwn = await feedState.getOwnTab(collector.platform);
   if (existingOwn) {
     try {
       return await chrome.tabs.get(existingOwn);
     } catch {
-      ownTabs.delete(collector.platform);
+      await feedState.forgetOwnTab(collector.platform);
     }
   }
 
@@ -122,7 +118,7 @@ async function findOrOpenTab(collector) {
     pinned: true,
     active: false,
   });
-  ownTabs.set(collector.platform, tab.id);
+  await feedState.setOwnTab(collector.platform, tab.id);
   await waitForLoad(tab.id);
   return tab;
 }
@@ -144,11 +140,11 @@ async function collectFrom(platform, { urgent = false } = {}) {
   const makeCollector = collectors[platform];
   if (!makeCollector) return { items: [], reason: 'no collector' };
 
-  const since = Date.now() - (lastRun.get(platform) ?? 0);
-  if (since < (urgent ? URGENT_COOLDOWN_MS : COOLDOWN_MS)) {
+  const window = urgent ? URGENT_COOLDOWN_MS : COOLDOWN_MS;
+  if (!(await feedState.cooledDown(platform, window))) {
     return { items: [], reason: 'cooling down' };
   }
-  lastRun.set(platform, Date.now());
+  await feedState.markRun(platform);
 
   const collector = makeCollector();
 
@@ -166,7 +162,7 @@ async function collectFrom(platform, { urgent = false } = {}) {
     // and recycles the nodes behind it. A visit that stops there is a page
     // load spent on a handful of cards, which is how the channel ended up
     // showing the same three posts. Scroll and keep every pass.
-    if (!playerIsWatching()) return { items: await dedup.filterNew(seen), reason: 'player left' };
+    if (!(await playerIsWatching())) return { items: await dedup.filterNew(seen), reason: 'player left' };
 
     const scrolled = await collector.scrollAndLoadMore(urgent ? SCROLL_PASSES_URGENT : SCROLL_PASSES);
     const fresh = await dedup.filterNew([...seen, ...scrolled]);
@@ -179,7 +175,7 @@ async function collectFrom(platform, { urgent = false } = {}) {
 }
 
 async function collectAll({ urgent = false } = {}) {
-  if (!playerIsWatching()) return { added: 0, reasons: ['player not watching'] };
+  if (!(await playerIsWatching())) return { added: 0, reasons: ['player not watching'] };
 
   const sources = (await settings()).sources;
   const enabled = Object.keys(sources).filter((p) => sources[p] && collectors[p]);
@@ -211,6 +207,7 @@ async function collectAll({ urgent = false } = {}) {
  *    navigate — a tab the user opened is never touched;
  *  - one post at a time, with a floor between them.
  */
+const REPLY_RUN_KEY = '__replies';
 const REPLY_COOLDOWN_MS = 10_000;
 const WORK_TAB_KEY = '__work';
 const MAX_REPLIES = 8;
@@ -223,7 +220,6 @@ const SCROLL_PASSES_URGENT = 5;
  */
 const MAX_REPLY_ATTEMPTS = 3;
 
-let lastReplyRun = 0;
 let replyInFlight = false;
 
 /**
@@ -232,7 +228,7 @@ let replyInFlight = false;
  * when the player goes away. A tab the user opened is never touched.
  */
 async function workTab(url) {
-  const existing = ownTabs.get(WORK_TAB_KEY);
+  const existing = await feedState.getOwnTab(WORK_TAB_KEY);
 
   if (existing) {
     try {
@@ -241,12 +237,12 @@ async function workTab(url) {
       await waitForLoad(existing);
       return existing;
     } catch {
-      ownTabs.delete(WORK_TAB_KEY);
+      await feedState.forgetOwnTab(WORK_TAB_KEY);
     }
   }
 
   const tab = await chrome.tabs.create({ url, pinned: true, active: false });
-  ownTabs.set(WORK_TAB_KEY, tab.id);
+  await feedState.setOwnTab(WORK_TAB_KEY, tab.id);
   await waitForLoad(tab.id);
   return tab.id;
 }
@@ -256,10 +252,10 @@ async function workTab(url) {
  * @returns {Promise<{attached: number, reason?: string}>}
  */
 async function collectRepliesFor(itemId) {
-  if (!playerIsWatching()) return { attached: 0, reason: 'player not watching' };
+  if (!(await playerIsWatching())) return { attached: 0, reason: 'player not watching' };
   if (replyInFlight) return { attached: 0, reason: 'busy' };
   // The feeder paces itself; this floor is for the player's direct requests.
-  if (!feedInFlight && Date.now() - lastReplyRun < REPLY_COOLDOWN_MS) {
+  if (!feedInFlight && !(await feedState.cooledDown(REPLY_RUN_KEY, REPLY_COOLDOWN_MS))) {
     return { attached: 0, reason: 'cooling down' };
   }
 
@@ -272,7 +268,7 @@ async function collectRepliesFor(itemId) {
   if (!collector?.supportsReplies) return { attached: 0, reason: 'replies unsupported' };
 
   replyInFlight = true;
-  lastReplyRun = Date.now();
+  await feedState.markRun(REPLY_RUN_KEY);
 
   try {
     const tabId = await workTab(item.originalUrl);
@@ -280,7 +276,7 @@ async function collectRepliesFor(itemId) {
     await new Promise((resolve) => setTimeout(resolve, randomDelay()));
 
     // The player may have stopped watching during the page load.
-    if (!playerIsWatching()) return { attached: 0, reason: 'player not watching' };
+    if (!(await playerIsWatching())) return { attached: 0, reason: 'player not watching' };
 
     collector.bindTo(tabId);
 
@@ -341,8 +337,10 @@ async function settings() {
  */
 const TOPICS_KEY = 'topics';
 
-let feedHistory = [];
-let topicCursor = 0;
+/**
+ * One action at a time. This one may stay in memory: a restarted worker has
+ * no action in flight by definition.
+ */
 let feedInFlight = false;
 
 /**
@@ -365,7 +363,7 @@ async function collectTopics() {
       if (collector.topicsUrl) {
         const tabId = await workTab(collector.topicsUrl);
         await new Promise((resolve) => setTimeout(resolve, randomDelay()));
-        if (!playerIsWatching()) break;
+        if (!(await playerIsWatching())) break;
         collector.bindTo(tabId);
         loaded += 1;
       }
@@ -405,7 +403,7 @@ async function collectTopic(topic) {
 
   const tabId = await workTab(url);
   await new Promise((resolve) => setTimeout(resolve, randomDelay()));
-  if (!playerIsWatching()) return { added: 0, reason: 'player not watching' };
+  if (!(await playerIsWatching())) return { added: 0, reason: 'player not watching' };
 
   collector.bindTo(tabId);
   const items = await collector.extractVisibleItems();
@@ -433,7 +431,7 @@ async function runFeedTick(remaining) {
   if (feedInFlight) return { ok: true, action: null, reason: 'busy' };
 
   const now = Date.now();
-  feedHistory = pruneHistory(feedHistory, now);
+  const { history, topicCursor } = await feedState.feedView(now);
 
   const items = await queue.all();
   const pending = await nextItemNeedingReplies();
@@ -441,20 +439,28 @@ async function runFeedTick(remaining) {
 
   const plan = planNextAction({
     now,
-    playerWatching: playerIsWatching(),
+    playerWatching: await playerIsWatching(),
     inFlight: feedInFlight || replyInFlight,
     remaining: remaining ?? items.length,
     queueSize: items.length,
     topics: await chromeStorage.get(TOPICS_KEY, null),
     topicCursor,
     needsReplies: Boolean(pending),
-    history: feedHistory,
+    history,
   }, feed);
 
-  if (!plan) return { ok: true, action: null };
+  if (!plan) return { ok: true, action: null, queued: items.length };
+
+  console.info(
+    `[feeder] ${plan.type}${plan.reason ? ` (${plan.reason})` : ''} — ` +
+      `${items.length} queued, ${remaining ?? items.length} unplayed`,
+  );
 
   feedInFlight = true;
-  feedHistory.push({ type: plan.type, at: now });
+  await feedState.recordAction(plan.type, {
+    now,
+    cursor: plan.nextCursor ?? null,
+  });
 
   try {
     switch (plan.type) {
@@ -462,7 +468,6 @@ async function runFeedTick(remaining) {
         return { ok: true, action: 'topics', ...(await collectTopics()) };
 
       case 'search':
-        topicCursor = plan.nextCursor ?? topicCursor + 1;
         return { ok: true, action: 'search', ...(await collectTopic(plan.topic)) };
 
       case 'replies':
@@ -490,27 +495,30 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return false;
 
     case 'PLAYER_READY':
-      player.tabId = sender.tab?.id ?? null;
-      player.visible = true;
-      sendResponse({ ok: true });
-      return false;
+      feedState.markWatching(sender.tab?.id ?? null, true).then(() => sendResponse({ ok: true }));
+      return true;
 
     case 'PLAYER_VISIBILITY':
-      if (sender.tab?.id === player.tabId) player.visible = Boolean(message.visible);
-      sendResponse({ ok: true });
-      return false;
+      feedState
+        .markWatching(sender.tab?.id ?? null, Boolean(message.visible))
+        .then(() => sendResponse({ ok: true }));
+      return true;
 
     case 'PLAYER_CLOSED':
-      if (sender.tab?.id === player.tabId) {
-        player.tabId = null;
-        player.visible = false;
-        closeOwnTabs();
-      }
-      sendResponse({ ok: true });
-      return false;
+      feedState.markClosed(sender.tab?.id ?? null).then(async (wasPlayer) => {
+        if (wasPlayer) await closeOwnTabs();
+        sendResponse({ ok: true });
+      });
+      return true;
 
     case 'FEED_TICK':
-      runFeedTick(message.remaining).then(sendResponse);
+      // The tick is the heartbeat: it refreshes presence before planning, so
+      // a worker that was killed and restarted knows within one tick that
+      // somebody is still watching, instead of refusing to collect for good.
+      feedState
+        .markWatching(sender.tab?.id ?? null, message.visible !== false)
+        .then(() => runFeedTick(message.remaining))
+        .then(sendResponse);
       return true;
 
     case 'REQUEST_REPLIES':

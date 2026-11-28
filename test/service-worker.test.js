@@ -1,0 +1,272 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { READY_POLL, SCROLL_DELAY_RANGE_MS } from '../src/collectors/base-collector.js';
+
+// Waiting is the point of both of these against a real site, and the only
+// slow thing in the suite. Turned down to nothing here.
+SCROLL_DELAY_RANGE_MS[0] = 1;
+SCROLL_DELAY_RANGE_MS[1] = 2;
+READY_POLL.timeoutMs = 30;
+READY_POLL.intervalMs = 5;
+
+/**
+ * The service worker, driven for real.
+ *
+ * Every other test here exercises a pure module; this one imports the worker
+ * itself against a fake `chrome`, sends it the messages the player sends,
+ * and checks what comes back. That is the layer where the channel kept
+ * breaking — the bugs were never in the logic, they were in what the worker
+ * remembered between being killed and restarted.
+ *
+ * The fake storage lives outside the module, so "restarting the worker"
+ * means re-importing it with the same storage behind it.
+ */
+function fakeChrome({ storage = new Map(), page = {} } = {}) {
+  const listeners = { message: [], removed: [], updated: [] };
+  const event = (bucket) => ({
+    addListener: (fn) => listeners[bucket].push(fn),
+    removeListener: (fn) => {
+      const at = listeners[bucket].indexOf(fn);
+      if (at >= 0) listeners[bucket].splice(at, 1);
+    },
+  });
+  const tabs = new Map();
+  let nextTabId = 100;
+  const created = [];
+
+  const chrome = {
+    runtime: {
+      onInstalled: { addListener: () => {} },
+      onMessage: event('message'),
+      getURL: (path) => `chrome-extension://fake/${path}`,
+    },
+    tabs: {
+      onRemoved: event('removed'),
+      onUpdated: event('updated'),
+      query: async () => [...tabs.values()],
+      get: async (id) => {
+        if (!tabs.has(id)) throw new Error('No tab with id');
+        return tabs.get(id);
+      },
+      create: async ({ url }) => {
+        const tab = { id: (nextTabId += 1), url, status: 'complete' };
+        tabs.set(tab.id, tab);
+        created.push(tab);
+        // A real tab finishes loading a moment later, and the worker waits
+        // for that before it reads the page.
+        setTimeout(() => {
+          for (const fn of [...listeners.updated]) fn(tab.id, { status: 'complete' }, tab);
+        }, 0);
+        return tab;
+      },
+      update: async (id, props) => {
+        const tab = Object.assign(tabs.get(id) ?? {}, props);
+        setTimeout(() => {
+          for (const fn of [...listeners.updated]) fn(id, { status: 'complete' }, tab);
+        }, 0);
+        return tab;
+      },
+      remove: async (id) => void tabs.delete(id),
+    },
+    storage: {
+      local: {
+        get: async (key) => (storage.has(key) ? { [key]: storage.get(key) } : {}),
+        set: async (record) => {
+          for (const [key, value] of Object.entries(record)) storage.set(key, value);
+        },
+      },
+      onChanged: { addListener: () => {} },
+    },
+    scripting: {
+      // Injected functions are identified by name, and answered with canned
+      // page data: what matters here is the worker's own behaviour. A
+      // function stands in for a page that changes as you scroll.
+      executeScript: async ({ func }) => {
+        const answer = page[func.name];
+        return [{ result: typeof answer === 'function' ? answer() : (answer ?? null) }];
+      },
+    },
+  };
+
+  return { chrome, listeners, storage, created, tabs };
+}
+
+/** One post, as the X page scraper would hand it over. */
+const rawPost = (id) => ({
+  id,
+  text: `post ${id}`,
+  permalink: `/user/status/${id}`,
+  handle: '@user',
+  name: 'User',
+});
+
+/** Boot (or reboot) the worker over the given world. */
+async function boot(world, reboot = 0) {
+  globalThis.chrome = world.chrome;
+  world.listeners.message.length = 0;
+  // A fresh module instance is what a restarted worker is.
+  await import(`../src/background/service-worker.js?restart=${reboot}`);
+  return (message, sender = { tab: { id: 7 } }) =>
+    new Promise((resolve) => {
+      for (const listener of world.listeners.message) {
+        if (listener(message, sender, resolve)) return;
+      }
+      resolve(null);
+    });
+}
+
+const pageWithPosts = {
+  isLoggedIn: true,
+  extractVisibleItems: [rawPost('1'), rawPost('2'), rawPost('3')],
+  extractTopics: [],
+  isReady: true,
+  extractReplies: [],
+};
+
+test('the worker answers a ping', async () => {
+  const world = fakeChrome();
+  const send = await boot(world, 1);
+  assert.deepEqual(await send({ type: 'PING' }), { ok: true });
+});
+
+test('a tick collects for a watching player', async () => {
+  const world = fakeChrome({ page: pageWithPosts });
+  const send = await boot(world, 2);
+
+  await send({ type: 'PLAYER_READY' });
+  const result = await send({ type: 'FEED_TICK', remaining: 0, visible: true });
+
+  assert.equal(result.ok, true);
+  assert.ok(result.action, `the tick should have done something: ${JSON.stringify(result)}`);
+});
+
+test('the channel keeps collecting after the worker is killed and restarted', async () => {
+  // The regression: presence was a module variable set once by PLAYER_READY.
+  // MV3 kills the worker every ~30s, so from the first restart onwards the
+  // worker believed nobody was watching and refused to collect — for ever.
+  const world = fakeChrome({ page: pageWithPosts });
+
+  const first = await boot(world, 3);
+  await first({ type: 'PLAYER_READY' });
+
+  // Chrome kills the worker. The player keeps ticking, but it never sends
+  // PLAYER_READY again — its page did not reload.
+  const afterRestart = await boot(world, 4);
+  const result = await afterRestart({ type: 'FEED_TICK', remaining: 0, visible: true });
+
+  assert.ok(
+    result.action,
+    `a restarted worker must still know somebody is watching: ${JSON.stringify(result)}`,
+  );
+});
+
+test('a tick alone is enough — the worker never needs PLAYER_READY again', async () => {
+  // Presence is a heartbeat now, so even a worker that restarted before it
+  // ever heard PLAYER_READY picks the player up from the next tick.
+  const world = fakeChrome({ page: pageWithPosts });
+  const send = await boot(world, 8);
+
+  const result = await send({ type: 'FEED_TICK', remaining: 0, visible: true });
+  assert.ok(result.action, `the first tick should collect: ${JSON.stringify(result)}`);
+});
+
+test('a restarted worker does not open a second tab of its own', async () => {
+  const world = fakeChrome({ page: pageWithPosts });
+
+  const first = await boot(world, 5);
+  await first({ type: 'PLAYER_READY' });
+  await first({ type: 'FEED_TICK', remaining: 0, visible: true });
+  const openedFirst = world.created.length;
+
+  const afterRestart = await boot(world, 6);
+  await afterRestart({ type: 'FEED_TICK', remaining: 0, visible: true });
+
+  assert.ok(
+    world.created.length <= openedFirst + 1,
+    `opened ${world.created.length} tabs across a restart`,
+  );
+});
+
+test('nothing is collected once the player stops ticking', async () => {
+  const world = fakeChrome({ page: pageWithPosts });
+  const send = await boot(world, 7);
+
+  await send({ type: 'PLAYER_READY' });
+  await send({ type: 'PLAYER_CLOSED' });
+
+  const result = await send({ type: 'REQUEST_MORE_CONTENT', remaining: 0 });
+  assert.match(JSON.stringify(result), /not watching/);
+});
+
+/* ---- what a visit actually brings back --------------------------------- */
+
+test('a visit harvests every scroll pass, not just the last screen', async () => {
+  // The other half of the report: three posts per platform and no more.
+  // X renders about a screenful and recycles the nodes behind it, so a
+  // visit that reads once comes back with a handful.
+  let screen = 0;
+  const world = fakeChrome({
+    page: {
+      ...pageWithPosts,
+      // Each read returns a different screenful, as scrolling would.
+      extractVisibleItems: () => {
+        const base = screen * 3;
+        screen += 1;
+        return [rawPost(`${base + 1}`), rawPost(`${base + 2}`), rawPost(`${base + 3}`)];
+      },
+    },
+  });
+
+  const send = await boot(world, 9);
+  await send({ type: 'PLAYER_READY' });
+  await send({ type: 'REQUEST_MORE_CONTENT', remaining: 0 });
+
+  const queued = world.storage.get('queue') ?? [];
+  assert.ok(
+    queued.length > 6,
+    `one visit should bring back more than a screenful, got ${queued.length}`,
+  );
+});
+
+test('replies are attached to a queued post', async () => {
+  const world = fakeChrome({
+    page: {
+      ...pageWithPosts,
+      extractReplies: [
+        { text: 'first reply', handle: '@a', name: 'A', metricsLabel: '2 replies, 10 likes' },
+        { text: 'second reply', handle: '@b', name: 'B', metricsLabel: '1 reply, 5 likes' },
+      ],
+    },
+  });
+
+  const send = await boot(world, 10);
+  await send({ type: 'PLAYER_READY' });
+  await send({ type: 'REQUEST_MORE_CONTENT', remaining: 0 });
+
+  const [first] = world.storage.get('queue') ?? [];
+  assert.ok(first, 'nothing was queued to ask about');
+
+  const result = await send({ type: 'REQUEST_REPLIES', id: first.id });
+  assert.equal(result.attached, 2, JSON.stringify(result));
+
+  const updated = (world.storage.get('queue') ?? []).find((item) => item.id === first.id);
+  assert.equal(updated.replies.length, 2);
+  assert.equal(updated.replies[0].metrics.likes, 10);
+});
+
+test('a post page that never renders is retried, not written off', async () => {
+  // Recording "no replies" for a page that had not finished rendering is
+  // permanent, and wrong.
+  const world = fakeChrome({ page: { ...pageWithPosts, isReady: false, extractReplies: [] } });
+
+  const send = await boot(world, 11);
+  await send({ type: 'PLAYER_READY' });
+  await send({ type: 'REQUEST_MORE_CONTENT', remaining: 0 });
+
+  const [first] = world.storage.get('queue') ?? [];
+  const result = await send({ type: 'REQUEST_REPLIES', id: first.id });
+
+  assert.equal(result.retry, true, JSON.stringify(result));
+  const updated = (world.storage.get('queue') ?? []).find((item) => item.id === first.id);
+  assert.equal(updated.repliesFetchedAt, null, 'it must not be marked as settled');
+});

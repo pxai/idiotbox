@@ -27,6 +27,12 @@ export const SCROLL_DELAY_RANGE_MS = [1500, 3000];
 /** Never scroll a feed more than this many times in one visit. */
 export const MAX_SCROLL_PASSES = 5;
 
+/**
+ * How long to wait for a page to render what we came for, and how often to
+ * ask. A post page draws the post first and the thread a moment later.
+ */
+export const READY_POLL = { timeoutMs: 12_000, intervalMs: 600 };
+
 export const randomDelay = ([min, max] = SCROLL_DELAY_RANGE_MS) =>
   min + Math.random() * (max - min);
 
@@ -276,7 +282,7 @@ export class BaseCollector {
    *
    * @returns {Promise<boolean>} false if it never became ready
    */
-  async waitUntilReady(timeoutMs = 12_000, intervalMs = 600) {
+  async waitUntilReady(timeoutMs = READY_POLL.timeoutMs, intervalMs = READY_POLL.intervalMs) {
     if (typeof this.page.isReady !== 'function') {
       await this.pause();
       return true;
