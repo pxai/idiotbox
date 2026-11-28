@@ -58,4 +58,9 @@ Working on the player UI without an extension context? `player.html?mock=1` play
 queue, so it runs from any local static server; add `&empty=1` to see the empty state and its
 network picker, or `&replies=around|both|left|right|off` to try the layouts.
 
+Settings live on the extension's own options page (right-click the toolbar icon, or the
+Settings button in the popup): sources, subreddits, layout, timing and how often Idiotbox is
+allowed to touch a site. The pacing values are capped in `src/core/settings.js` rather than in
+the page, because they are what keeps this a polite visitor.
+
 Working on this with an AI assistant? Start with [AGENTS.md](./AGENTS.md).

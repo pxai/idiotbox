@@ -16,7 +16,7 @@ import { createDeduplicator } from '../core/deduplicator.js';
 import { interleave } from '../core/playlist.js';
 import { randomDelay } from '../collectors/base-collector.js';
 import { planNextAction, pruneHistory } from '../core/feeder.js';
-import { DEFAULT_SOURCES } from '../core/sources.js';
+import { SETTINGS_KEY, resolveSettings } from '../core/settings.js';
 import { chromeStorage } from '../storage.js';
 
 /** Don't hammer a site: at most one collection run per platform per window. */
@@ -62,8 +62,10 @@ async function closeOwnTabs() {
 }
 
 chrome.runtime.onInstalled.addListener(async () => {
-  const sources = await chromeStorage.get('sources');
-  if (!sources) await chromeStorage.set('sources', DEFAULT_SOURCES);
+  // Write the defaults once, so the settings page has something to show and
+  // every later read goes through the same validation as a saved record.
+  const stored = await chromeStorage.get(SETTINGS_KEY);
+  if (!stored) await chromeStorage.set(SETTINGS_KEY, resolveSettings(null));
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
@@ -179,7 +181,7 @@ async function collectFrom(platform, { urgent = false } = {}) {
 async function collectAll({ urgent = false } = {}) {
   if (!playerIsWatching()) return { added: 0, reasons: ['player not watching'] };
 
-  const sources = { ...DEFAULT_SOURCES, ...(await chromeStorage.get('sources', {})) };
+  const sources = (await settings()).sources;
   const enabled = Object.keys(sources).filter((p) => sources[p] && collectors[p]);
 
   if (!enabled.length) return { added: 0, reasons: ['no sources enabled'] };
@@ -317,6 +319,15 @@ async function collectRepliesFor(itemId) {
   }
 }
 
+/**
+ * What the person has chosen, validated. Read per use rather than cached:
+ * the settings page writes straight to storage, and a channel that needed
+ * restarting to pick up a change would be a poor one.
+ */
+async function settings() {
+  return resolveSettings(await chromeStorage.get(SETTINGS_KEY, null));
+}
+
 /* ---- the feeder -------------------------------------------------------- */
 
 /**
@@ -359,7 +370,9 @@ async function collectTopics() {
         loaded += 1;
       }
 
-      for (const query of await collector.extractTopics()) {
+      // Reddit's topics are a list the person chooses; X's are scraped.
+      const chosen = platform === 'reddit' ? (await settings()).reddit.subreddits : null;
+      for (const query of chosen ?? (await collector.extractTopics())) {
         topics.push({ platform, query });
       }
     } catch (error) {
@@ -424,6 +437,7 @@ async function runFeedTick(remaining) {
 
   const items = await queue.all();
   const pending = await nextItemNeedingReplies();
+  const { feed } = await settings();
 
   const plan = planNextAction({
     now,
@@ -435,7 +449,7 @@ async function runFeedTick(remaining) {
     topicCursor,
     needsReplies: Boolean(pending),
     history: feedHistory,
-  });
+  }, feed);
 
   if (!plan) return { ok: true, action: null };
 

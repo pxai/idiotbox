@@ -1,0 +1,107 @@
+:root {
+  color-scheme: dark;
+  --bg: #0a0a0a;
+  --panel: #141414;
+  --line: #262626;
+  --text: #f5f5f5;
+  --dim: #a3a3a3;
+  --accent: #ec4899;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  max-width: 620px;
+  margin: 0 auto;
+  padding: 32px 20px 64px;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.5 system-ui, -apple-system, sans-serif;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 28px;
+}
+
+.brand-logo { display: block; width: 40px; height: 40px; color: var(--accent); flex: none; }
+.brand-logo svg { display: block; width: 100%; height: 100%; }
+
+h1 { margin: 0; font-size: 19px; letter-spacing: 0.01em; }
+.tagline { margin: 2px 0 0; color: var(--dim); font-size: 12px; }
+
+section {
+  margin: 0 0 14px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+h2 { margin: 0 0 4px; font-size: 14px; }
+.note { margin: 0 0 14px; color: var(--dim); font-size: 12px; }
+.note.warn { color: #d4a4bb; }
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+}
+.row:first-of-type { border-top: 0; }
+.row > span:first-child { flex: 1; min-width: 0; }
+.row.check { gap: 9px; }
+.row.check > span { flex: 1; }
+
+.fields .row small { display: block; color: var(--dim); font-size: 11px; font-weight: 400; }
+
+input[type='number'],
+select,
+textarea {
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #0a0a0a;
+  color: var(--text);
+  font: inherit;
+}
+
+input[type='number'] { width: 92px; text-align: right; }
+select { min-width: 150px; }
+textarea { width: 100%; resize: vertical; font-family: ui-monospace, monospace; font-size: 13px; }
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.checks { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+.checks label { display: flex; align-items: center; gap: 8px; }
+.checks label.disabled { color: #737373; }
+
+.hint { margin: 8px 0 0; color: var(--dim); font-size: 12px; min-height: 1.4em; }
+
+footer { display: flex; align-items: center; gap: 14px; padding: 4px 2px; }
+
+button {
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dim);
+  font: inherit;
+  cursor: pointer;
+}
+button:hover { border-color: var(--accent); color: var(--text); }
+
+#status { margin: 0; color: var(--accent); font-size: 12px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  #status { transition: opacity 0.2s ease; }
+}

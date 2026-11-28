@@ -1,15 +1,16 @@
 import { appLogo } from '../player/app-logo.js';
-import { DEFAULT_SOURCES } from '../core/sources.js';
+import { SETTINGS_KEY, resolveSettings } from '../core/settings.js';
 
 const statusEl = document.getElementById('status');
 
-async function loadSources() {
-  const { sources } = await chrome.storage.local.get('sources');
-  return { ...DEFAULT_SOURCES, ...sources };
+/** The one settings record, validated. The options page writes the rest. */
+async function loadSettings() {
+  const { settings } = await chrome.storage.local.get(SETTINGS_KEY);
+  return resolveSettings(settings);
 }
 
 async function render() {
-  const sources = await loadSources();
+  const { sources } = await loadSettings();
   for (const box of document.querySelectorAll('#sources input')) {
     box.checked = Boolean(sources[box.dataset.platform]);
   }
@@ -20,9 +21,14 @@ async function render() {
 document.getElementById('sources').addEventListener('change', async (event) => {
   const box = event.target;
   if (!box.dataset.platform) return;
-  const sources = await loadSources();
-  sources[box.dataset.platform] = box.checked;
-  await chrome.storage.local.set({ sources });
+  const settings = await loadSettings();
+  settings.sources[box.dataset.platform] = box.checked;
+  await chrome.storage.local.set({ [SETTINGS_KEY]: settings });
+});
+
+document.getElementById('settings')?.addEventListener('click', () => {
+  chrome.runtime.openOptionsPage();
+  window.close();
 });
 
 document.getElementById('launch').addEventListener('click', async () => {
