@@ -517,6 +517,22 @@ in `let`s.
 Still manual, because only the owner can: tick the three data-use
 certifications, and set **Settings → Pages → Source: `master` / `/docs`**.
 
+## Milestone 27 — The ad filter was eating the timeline ✅
+
+- [x] **Root cause of both "no images" and "no comments" on X.**
+      `placementTracking` stopped meaning "promoted"; X uses it on ordinary
+      posts, around the video player. Measured live: the old rule kept
+      **2 of 6** posts, the new one keeps **5 of 6**, all five with text and
+      a picture. On a video-heavy post it was dropping **3 of 4** replies
+- [x] An advert is a post with no timestamp — the signal that still holds,
+      and one the collector needs anyway
+- [x] `countCards()`: when an extraction comes back empty but the page is
+      showing cards, say `markup changed` instead of shrugging. Every
+      collector bug here has been silent; this one ran for weeks
+- [x] `COLLECTOR_EPOCH`: a changed reading of a page clears the queue and
+      the seen-ids list once, so a fix is not hidden behind the cards and
+      the ids the bug left behind
+
 ## Backlog (not MVP)
 
 - [ ] Instagram collector (re-add `https://www.instagram.com/*` to `host_permissions` with it)

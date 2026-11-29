@@ -75,10 +75,22 @@ function extractVisibleItems() {
 
   for (const article of document.querySelectorAll('article[data-testid="tweet"]')) {
     try {
-      // Promoted posts are ads: skip rather than broadcast them.
-      if (article.querySelector('[data-testid="placementTracking"]')) continue;
-
+      /*
+       * An ad is a post with no timestamp.
+       *
+       * The `placementTracking` testid used to mark promoted posts, and
+       * was used here to skip them. It does not mean that any more — X
+       * puts it on ordinary posts, around the video player among other
+       * things — so the filter was deleting the timeline instead of the
+       * adverts. Counted live: six articles, five of them real posts,
+       * five skipped.
+       *
+       * What a promoted post still lacks is a timestamp linking to its
+       * own status, and that is also exactly what this collector needs,
+       * so one check does both jobs.
+       */
       const timeEl = article.querySelector('time[datetime]');
+      if (!timeEl) continue;
       const link = timeEl ? timeEl.closest('a[href*="/status/"]') : null;
 
       const nameEl = article.querySelector('[data-testid="User-Name"]');
@@ -147,6 +159,11 @@ function isReady() {
  * and ready — and zero posts, which did not appear for another 660ms. A
  * collector that reads at that moment reads an empty page.
  */
+/** Post-shaped things on the page, before any of our own filtering. */
+function countCards() {
+  return document.querySelectorAll('article[data-testid="tweet"]').length;
+}
+
 function isListReady() {
   return document.querySelectorAll('article[data-testid="tweet"]').length > 0;
 }
@@ -254,7 +271,11 @@ function extractReplies() {
     }
 
     try {
-      if (article.querySelector('[data-testid="placementTracking"]')) continue;
+      // Same story as the timeline: that testid is not an ad marker any
+      // more, and filtering on it was dropping most replies — three of
+      // four on a live post page, every one a real reply that happened to
+      // contain a video. A missing timestamp still means "advert".
+      if (!article.querySelector('time[datetime]')) continue;
 
       const textEl = article.querySelector('[data-testid="tweetText"]');
       if (!textEl) continue;
@@ -406,6 +427,7 @@ export class XCollector extends BaseCollector {
         extractTopics,
         isReady,
         isListReady,
+        countCards,
       },
     });
   }

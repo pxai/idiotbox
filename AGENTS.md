@@ -313,6 +313,31 @@ Both failures are avoided in the same place: `src/core/feeder.js` decides *what*
 `node --test test/service-worker.test.js` boots the real worker against a fake `chrome`,
 which is the only place these show up. Simulate an hour before believing a pacing change.
 
+## A testid means what the site currently uses it for
+
+`placementTracking` marked promoted posts once. It does not now: X puts it
+on ordinary posts, around the video player among other things. The ad
+filter built on it was deleting the timeline instead of the adverts —
+**five of six real posts** on a live feed, and **three of four replies** on
+a post whose replies had video. For weeks the channel had almost no fresh X
+content, so it replayed old cards; those cards predated the media fix, which
+is why "it still does not show images" survived every fix to the image code.
+
+Two rules came out of it:
+
+- **An advert is a post with no timestamp.** That is the signal that still
+  holds, and the collector needs a timestamp anyway, so one check does both.
+- **A page full of cards that yields nothing is an error, not a quiet
+  feed.** `countCards()` counts what the page is showing whenever an
+  extraction comes back empty, and the worker says `markup changed` in the
+  console and in the player's status line. Every collector bug here has had
+  this shape and all of them were silent.
+
+And when a collector's reading of a page changes, bump `COLLECTOR_EPOCH`.
+The queue and the seen-ids list both outlive a reload, so without it a bug
+outlives its fix: broken cards stay queued, and because their ids are
+"seen", the corrected collector never reads those posts again.
+
 ## The picture is not always a `tweetPhoto`
 
 A post whose body is a link shows its image as a **preview card**

@@ -565,3 +565,71 @@ test('the card on screen can still be given replies', async () => {
   const left = (world.storage.get('queue') ?? []).map((i) => i.id);
   assert.ok(!left.includes(onScreen.id), 'a card left behind is dropped');
 });
+
+test('a page full of cards that yields nothing is reported, not shrugged off', async () => {
+  // The shape of every collector bug this project has had: the site still
+  // renders posts, our filter rejects all of them, and the channel quietly
+  // replays its backlog for weeks. X's ad filter did exactly this.
+  const world = fakeChrome({
+    page: { ...pageWithPosts, extractVisibleItems: [], countCards: 12 },
+  });
+  const send = await boot(world, 26);
+
+  await send({ type: 'PLAYER_READY' });
+  const result = await send({ type: 'REQUEST_MORE_CONTENT', remaining: 0 });
+
+  assert.equal(result.added, 0);
+  assert.ok(
+    result.reasons.some((r) => /markup changed/.test(r)),
+    `expected a markup warning, got ${JSON.stringify(result.reasons)}`,
+  );
+});
+
+test('a genuinely quiet feed is not called a markup change', async () => {
+  const world = fakeChrome({
+    page: { ...pageWithPosts, extractVisibleItems: [], countCards: 0 },
+  });
+  const send = await boot(world, 27);
+
+  await send({ type: 'PLAYER_READY' });
+  const result = await send({ type: 'REQUEST_MORE_CONTENT', remaining: 0 });
+
+  assert.ok(
+    !result.reasons.some((r) => /markup changed/.test(r)),
+    `a quiet feed is not a bug: ${JSON.stringify(result.reasons)}`,
+  );
+});
+
+test('content from a collector we have since fixed is thrown away', async () => {
+  // Without this, a collector bug outlives its fix: the broken cards stay
+  // queued and their ids stay "seen", so the corrected collector never
+  // picks those posts up again.
+  const storage = new Map();
+  storage.set('queue', [
+    { id: 'x_old1', platform: 'x', text: 'scraped before the fix', media: [] },
+  ]);
+  storage.set('seenIds', ['x_old1']);
+  storage.set('collectorEpoch', 1);
+
+  const world = fakeChrome({ storage, page: pageWithPosts });
+  const send = await boot(world, 28);
+  await send({ type: 'PLAYER_READY' });
+
+  assert.deepEqual(world.storage.get('queue'), []);
+  assert.deepEqual(world.storage.get('seenIds'), []);
+  assert.equal(world.storage.get('collectorEpoch'), 2);
+});
+
+test('content from the current collector is left alone', async () => {
+  const storage = new Map();
+  storage.set('queue', [
+    { id: 'x_new1', platform: 'x', text: 'still good', media: [] },
+  ]);
+  storage.set('collectorEpoch', 2);
+
+  const world = fakeChrome({ storage, page: pageWithPosts });
+  const send = await boot(world, 29);
+  await send({ type: 'PLAYER_READY' });
+
+  assert.equal((world.storage.get('queue') ?? []).length, 1);
+});
