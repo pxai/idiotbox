@@ -63,3 +63,33 @@ export function formatCount(value) {
   if (value < 1e6) return `${(value / 1e3).toFixed(value < 10_000 ? 1 : 0).replace(/\.0$/, '')}K`;
   return `${(value / 1e6).toFixed(1).replace(/\.0$/, '')}M`;
 }
+
+/**
+ * Which cards to ask for replies about, most urgent first.
+ *
+ * The card on screen is included, and comes first. It used to be skipped on
+ * the grounds that re-rendering it would restart its dwell — but the rails
+ * can be refreshed on their own, and skipping it meant the first card of
+ * every session, and every card whose fetch had not landed in time, stayed
+ * bare for as long as you looked at it.
+ *
+ * @param {Array<object>} queue
+ * @param {number} index the card on screen
+ * @param {number} ahead how far forward to look
+ * @returns {string[]} ids, nearest first
+ */
+export function cardsNeedingReplies(queue, index, ahead = 4) {
+  if (!Array.isArray(queue)) return [];
+
+  const wants = (item) =>
+    item && !item.repliesFetchedAt && !item.replies?.length && Boolean(item.originalUrl);
+
+  const ids = [];
+  for (let step = 0; step <= ahead; step += 1) {
+    const item = queue[index + step];
+    if (!item) break;
+    if (wants(item)) ids.push(item.id);
+  }
+
+  return ids;
+}

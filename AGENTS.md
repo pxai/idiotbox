@@ -313,6 +313,23 @@ Both failures are avoided in the same place: `src/core/feeder.js` decides *what*
 `node --test test/service-worker.test.js` boots the real worker against a fake `chrome`,
 which is the only place these show up. Simulate an hour before believing a pacing change.
 
+## Replies arrive after their card does
+
+A reply fetch is a page load behind a pacing floor; a card can be gone in
+six seconds. So replies almost always land *after* the card they belong to
+is already on screen, and a card built once and never touched again is a
+card you watch with empty rails.
+
+- **`refreshRails(item)` puts them on the card being watched.** Only the
+  rails are replaced — the media keeps playing, the Ken Burns pan does not
+  jump and the dwell timer is not restarted, which is what made skipping
+  the current card look reasonable in the first place.
+- **Ask about the card on screen too**, not only the ones coming up, or the
+  first card of every session is always bare.
+- The mock page exposes `window.__idiotbox` so this can be exercised: render
+  a card bare, merge the replies in, watch the rails fill. It is the only
+  way to see this one; a unit test cannot and clicking about will not.
+
 ## One tab, and it is ours
 
 A tab is unavoidable: X and Reddit render their feeds client-side in a logged-in session, both
