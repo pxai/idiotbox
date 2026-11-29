@@ -518,6 +518,18 @@ kbd {
   opacity: 0.55;
 }
 
+/*
+ * Where you are in a thread. Quiet: it is a page number, not part of what
+ * the person wrote.
+ */
+.thread-count {
+  margin: 0.9em 0 0;
+  color: var(--dim, #a3a3a3);
+  font-size: var(--meta-size);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+}
+
 /* What the feeder is doing, in the HUD next to the position. */
 .feed-status {
   color: var(--accent-text);

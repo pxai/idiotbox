@@ -83,6 +83,20 @@ export class BaseCollector {
     return typeof this.page.extractReplies === 'function';
   }
 
+  /** Can it tell a thread — the author continuing — from a reply? */
+  get supportsThread() {
+    return typeof this.page.extractThread === 'function';
+  }
+
+  /**
+   * Raw scraped thread parts → pages of a card.
+   * Only needed by collectors that provide `page.extractThread`.
+   */
+  // eslint-disable-next-line no-unused-vars
+  normalizeThread(raw) {
+    return [];
+  }
+
   /**
    * Can this collector offer topics — things to look at beyond the timeline?
    *
@@ -157,6 +171,24 @@ export class BaseCollector {
     if (typeof this.page.extractBody !== 'function') return '';
     const text = await this.#inject(this.page.extractBody);
     return typeof text === 'string' ? text.trim() : '';
+  }
+
+  /**
+   * The author's own continuations on a post page, as pages of the card.
+   *
+   * Capped: a forty-part thread is a blog post, and a channel that stops to
+   * read one out has stopped being a channel.
+   */
+  async extractThread(limit = 8) {
+    if (!this.supportsThread) return [];
+
+    try {
+      const raw = (await this.#inject(this.page.extractThread)) ?? [];
+      return this.normalizeThread(raw).slice(0, limit);
+    } catch (error) {
+      console.warn(`[${this.platform}] failed to read a thread:`, error.message);
+      return [];
+    }
   }
 
   /** Run one of the self-contained page functions in a tab. */

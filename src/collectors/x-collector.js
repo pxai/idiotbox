@@ -139,17 +139,78 @@ function extractTopics() {
 }
 
 /**
+ * Injected, on a post page: the author's own continuations.
+ *
+ * A thread on X is the author replying to themselves, and the post page
+ * lists those first, before everyone else. So the run of articles directly
+ * under the post with the same handle is the rest of the post, and it ends
+ * at the first other voice.
+ */
+function extractThread() {
+  const handleOf = (article) => {
+    const nameEl = article.querySelector('[data-testid="User-Name"]');
+    const lines = nameEl ? nameEl.innerText.split('\n').filter(Boolean) : [];
+    return lines.find((line) => line.startsWith('@')) || '';
+  };
+
+  const articles = [...document.querySelectorAll('article[data-testid="tweet"]')];
+  const author = articles.length ? handleOf(articles[0]) : '';
+  if (!author) return [];
+
+  const parts = [];
+  for (const article of articles.slice(1)) {
+    // An article with no handle at all is a separator or a placeholder, not
+    // the end of the thread: stopping there would truncate it.
+    const handle = handleOf(article);
+    if (!handle) continue;
+    if (handle !== author) break;
+
+    try {
+      const textEl = article.querySelector('[data-testid="tweetText"]');
+      const photoEl = article.querySelector('[data-testid="tweetPhoto"] img');
+      const videoEl = article.querySelector('video');
+
+      parts.push({
+        text: textEl ? textEl.innerText : '',
+        imageUrl: photoEl ? photoEl.src : null,
+        videoPoster: videoEl ? videoEl.poster : null,
+      });
+    } catch {
+      // One malformed part must not cost us the rest of the thread.
+    }
+  }
+
+  return parts;
+}
+
+/**
  * Injected, on a post page (`/<handle>/status/<id>`).
  *
  * The replies are the same `article[data-testid="tweet"]` elements as a
- * timeline, minus the first one, which is the post itself.
+ * timeline, minus the first one, which is the post itself, and minus the
+ * author's own continuations, which are the thread rather than replies to
+ * it — they are shown as pages of the card instead.
  */
 function extractReplies() {
+  const handleOf = (article) => {
+    const nameEl = article.querySelector('[data-testid="User-Name"]');
+    const lines = nameEl ? nameEl.innerText.split('\n').filter(Boolean) : [];
+    return lines.find((line) => line.startsWith('@')) || '';
+  };
+
   const articles = [...document.querySelectorAll('article[data-testid="tweet"]')];
+  const author = articles.length ? handleOf(articles[0]) : '';
   const replies = [];
 
   // Skip index 0: that is the post being replied to.
+  let stillInThread = Boolean(author);
   for (const article of articles.slice(1)) {
+    if (stillInThread) {
+      const handle = handleOf(article);
+      if (handle && handle !== author) stillInThread = false;
+      else if (handle) continue;
+    }
+
     try {
       if (article.querySelector('[data-testid="placementTracking"]')) continue;
 
@@ -194,6 +255,24 @@ export function countFromLabel(label, word) {
   if (typeof label !== 'string') return null;
   const match = new RegExp(`([\\d.,]+[KMB]?)\\s+${word}`, 'i').exec(label);
   return match ? parseCount(match[1]) : null;
+}
+
+/**
+ * Raw scraped thread parts → the pages the player shows. Pure.
+ *
+ * X serves timeline video as blobs that are useless outside the page, so a
+ * part with video falls back to its poster, exactly as a post does.
+ */
+export function normalizeXThread(raw) {
+  return (raw ?? [])
+    .map((part) => {
+      const media = [];
+      if (part?.imageUrl) media.push({ type: 'image', url: part.imageUrl, aspectRatio: null });
+      else if (part?.videoPoster) media.push({ type: 'image', url: part.videoPoster, aspectRatio: null });
+
+      return { text: (part?.text ?? '').trim(), media };
+    })
+    .filter((part) => part.text || part.media.length);
 }
 
 /** Raw scraped reply → the shape the player's rails render. Pure. */
@@ -277,7 +356,14 @@ export class XCollector extends BaseCollector {
       platform: 'x',
       urlPatterns: X_URL_PATTERNS,
       openUrl: 'https://x.com/home',
-      page: { isLoggedIn, extractVisibleItems, extractReplies, extractTopics, isReady },
+      page: {
+        isLoggedIn,
+        extractVisibleItems,
+        extractReplies,
+        extractThread,
+        extractTopics,
+        isReady,
+      },
     });
   }
 
@@ -287,6 +373,10 @@ export class XCollector extends BaseCollector {
 
   normalizeReply(raw) {
     return normalizeXReply(raw);
+  }
+
+  normalizeThread(raw) {
+    return normalizeXThread(raw);
   }
 
   get topicsUrl() {

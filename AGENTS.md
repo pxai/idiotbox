@@ -313,6 +313,23 @@ Both failures are avoided in the same place: `src/core/feeder.js` decides *what*
 `node --test test/service-worker.test.js` boots the real worker against a fake `chrome`,
 which is the only place these show up. Simulate an hour before believing a pacing change.
 
+## A thread is the post, not a reply to it
+
+On X a thread is the author replying to themselves, and the post page lists
+those continuations above everyone else's replies. So the run of articles
+directly under the post with the same handle is the rest of the post, and
+it ends at the first other voice.
+
+- **It comes back from the reply visit.** Same page, same turn on the tab.
+- **Thread parts are kept out of the rails.** They are not comments on the
+  post; showing them there put the author arguing with themselves beside
+  their own words.
+- **Each part is a page of the card** (`threadParts`), with its own reading
+  time and a quiet `1/n` under the text. The author, the rails and the
+  badge belong to the card, not the page.
+- **Capped at eight.** A forty-part thread is a blog post, and a channel
+  that stops to read one out has stopped being a channel.
+
 ## Replies arrive after their card does
 
 A reply fetch is a page load behind a pacing floor; a card can be gone in

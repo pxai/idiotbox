@@ -436,6 +436,23 @@ in `let`s.
 - [x] Verified in the browser: a card rendered bare, replies merged in, six
       rails appear and `startedAt` is unchanged
 
+## Milestone 21 — Threads ✅
+
+- [x] A thread is read from the post page during the reply visit: the run of
+      articles under the post with the author's own handle, ending at the
+      first other voice
+- [x] Those parts no longer show up in the rails as replies to the post
+- [x] Each part is a page of the card with its own reading time and a `1/n`
+      under the text; the author, rails and badge stay put
+- [x] → turns the page and only leaves the card after the last one; ←
+      goes back a page first
+- [x] Capped at eight parts
+- [x] `thread` is part of the item schema, and the mock has a four-part
+      thread so the layout can be seen without an extension
+- [x] Verified in the browser: 1/4 through 4/4, each with its own dwell
+      (10.6s, 8.8s, 9.5s, 7.6s), rails intact, and it leaves the card at the
+      end
+
 ## Backlog (not MVP)
 
 - [ ] Instagram collector (re-add `https://www.instagram.com/*` to `host_permissions` with it)
