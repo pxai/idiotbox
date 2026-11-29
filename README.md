@@ -13,6 +13,11 @@ framed, so there is no way to read them without a real page.
 
 Status: **MVP feature-complete, pending a live run.** See [TASKS.md](./TASKS.md).
 
+The project page — what it is, with screenshots — is at
+[pxai.github.io/idiotbox](https://pxai.github.io/idiotbox/), built from
+[`docs/`](./docs). It is plain HTML with no build step and no third-party anything: edit
+`docs/index.html` and push.
+
 ## Try it in Chrome
 
 ```bash
