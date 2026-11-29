@@ -15,19 +15,27 @@ import {
   progressRatio,
   stepIndex,
   unplayedCount,
-} from '../core/playback.js';
-import { primaryMediaType, usableReplies } from '../core/schema.js';
-import { DEFAULT_LAYOUT, arrangeReplies } from '../core/layout.js';
-import { DEFAULT_SETTINGS, SETTINGS_KEY, resolveSettings } from '../core/settings.js';
-import { cardsNeedingReplies, formatCount, rankReplies } from '../core/replies.js';
-import { threadParts } from '../core/thread.js';
-import { createQueueManager, QUEUE_KEY } from '../core/queue-manager.js';
-import { planReconnect } from '../core/reconnect.js';
-import { chromeStorage } from '../storage.js';
-import { MOCK_QUEUE } from './mock-queue.js';
-import { BRAND_ICONS } from './brand-icons.js';
-import { appLogo } from './app-logo.js';
-import { NETWORKS } from './networks.js';
+} from "../core/playback.js";
+import { primaryMediaType, usableReplies } from "../core/schema.js";
+import { DEFAULT_LAYOUT, arrangeReplies } from "../core/layout.js";
+import {
+  DEFAULT_SETTINGS,
+  SETTINGS_KEY,
+  resolveSettings,
+} from "../core/settings.js";
+import {
+  cardsNeedingReplies,
+  formatCount,
+  rankReplies,
+} from "../core/replies.js";
+import { threadParts } from "../core/thread.js";
+import { createQueueManager, QUEUE_KEY } from "../core/queue-manager.js";
+import { planReconnect } from "../core/reconnect.js";
+import { chromeStorage } from "../storage.js";
+import { MOCK_QUEUE } from "./mock-queue.js";
+import { BRAND_ICONS } from "./brand-icons.js";
+import { appLogo } from "./app-logo.js";
+import { NETWORKS } from "./networks.js";
 
 const HUD_IDLE_MS = 3_000;
 /** While the queue is empty, keep asking at this interval. */
@@ -49,11 +57,11 @@ const REPLY_PREFETCH_AHEAD = 4;
  */
 const FEED_TICK_MS = 10_000;
 /** Marks a reconnect attempt, so a dead extension cannot loop the page. */
-const RECONNECT_KEY = 'idiotbox:reconnected-at';
+const RECONNECT_KEY = "idiotbox:reconnected-at";
 const PARAMS = new URLSearchParams(location.search);
-const USE_MOCK = PARAMS.has('mock');
+const USE_MOCK = PARAMS.has("mock");
 /** `?empty` forces the empty state, which is otherwise awkward to reach on purpose. */
-const FORCE_EMPTY = PARAMS.has('empty');
+const FORCE_EMPTY = PARAMS.has("empty");
 /**
  * Whether we are actually running inside the extension.
  *
@@ -61,20 +69,21 @@ const FORCE_EMPTY = PARAMS.has('empty');
  * while working on it, and that page has no `chrome.*` at all. Checking once
  * here is what lets the layout be worked on without loading the extension.
  */
-const IN_EXTENSION = typeof chrome !== 'undefined' && Boolean(chrome.runtime?.id);
+const IN_EXTENSION =
+  typeof chrome !== "undefined" && Boolean(chrome.runtime?.id);
 /** `?replies=left|right|off|both` overrides the stored layout, for development. */
-const REPLIES_OVERRIDE = PARAMS.get('replies');
+const REPLIES_OVERRIDE = PARAMS.get("replies");
 
-const stage = document.getElementById('stage');
-const layers = [...stage.querySelectorAll('.layer')];
-const emptyEl = document.getElementById('empty');
-const progressFill = document.getElementById('progress-fill');
-const positionEl = document.getElementById('position');
-const noticeEl = document.getElementById('notice');
-const feedEl = document.getElementById('feed-status');
-const versionEl = document.getElementById('version');
-const pausedFlag = document.getElementById('paused-flag');
-const mutedFlag = document.getElementById('muted-flag');
+const stage = document.getElementById("stage");
+const layers = [...stage.querySelectorAll(".layer")];
+const emptyEl = document.getElementById("empty");
+const progressFill = document.getElementById("progress-fill");
+const positionEl = document.getElementById("position");
+const noticeEl = document.getElementById("notice");
+const feedEl = document.getElementById("feed-status");
+const versionEl = document.getElementById("version");
+const pausedFlag = document.getElementById("paused-flag");
+const mutedFlag = document.getElementById("muted-flag");
 
 /** The live playlist. Replaced in place so indexes stay valid as it grows. */
 const queue = [];
@@ -123,10 +132,13 @@ const el = (tag, className, text) => {
 };
 
 function formatWhen(publishedAt) {
-  if (!publishedAt) return '';
+  if (!publishedAt) return "";
   const date = new Date(publishedAt);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
 }
 
 /** One reply card. */
@@ -135,24 +147,24 @@ function formatWhen(publishedAt) {
  * upvotes would be a small lie, and these are the only two words the player
  * needs to know about any platform.
  */
-const METRIC_GLYPH = { x: '\u2665', reddit: '\u25B2' };
+const METRIC_GLYPH = { x: "\u2665", reddit: "\u25B2" };
 
 function buildReply(reply, platform) {
-  const node = el('div', 'reply');
+  const node = el("div", "reply");
 
-  const head = el('div', 'reply-head');
+  const head = el("div", "reply-head");
   const who = reply.author?.handle || reply.author?.name;
-  if (who) head.append(el('span', 'reply-author', who));
+  if (who) head.append(el("span", "reply-author", who));
 
   // Say why this one earned its place on screen.
   const likes = reply.metrics?.likes ?? reply.score;
   if (Number.isFinite(likes) && likes > 0) {
     const glyph = METRIC_GLYPH[platform] ?? METRIC_GLYPH.x;
-    head.append(el('span', 'reply-likes', `${glyph} ${formatCount(likes)}`));
+    head.append(el("span", "reply-likes", `${glyph} ${formatCount(likes)}`));
   }
   node.append(head);
 
-  node.append(el('p', 'reply-text', reply.text));
+  node.append(el("p", "reply-text", reply.text));
   return node;
 }
 
@@ -162,7 +174,7 @@ function fillRail(rail, slots, around, platform) {
     if (slot) {
       rail.append(buildReply(slot, platform));
     } else if (around) {
-      rail.append(el('div', 'reply-gap'));
+      rail.append(el("div", "reply-gap"));
     }
   }
   return slots.filter(Boolean).length;
@@ -181,16 +193,19 @@ function fillRail(rail, slots, around, platform) {
  * initial rather than an empty space where a face should be.
  */
 function buildAvatar(author) {
-  const avatar = el('div', 'avatar');
-  const named = (author.name || author.handle || '').replace(/^(@|u\/|r\/)/, '');
-  avatar.textContent = named.charAt(0).toUpperCase() || '\u2022';
+  const avatar = el("div", "avatar");
+  const named = (author.name || author.handle || "").replace(
+    /^(@|u\/|r\/)/,
+    "",
+  );
+  avatar.textContent = named.charAt(0).toUpperCase() || "\u2022";
 
   if (author.avatarUrl) {
-    const img = el('img');
+    const img = el("img");
     img.src = author.avatarUrl;
-    img.alt = '';
+    img.alt = "";
     // A url that will not load falls back to the initial underneath.
-    img.addEventListener('error', () => img.remove());
+    img.addEventListener("error", () => img.remove());
     avatar.append(img);
   }
 
@@ -199,12 +214,13 @@ function buildAvatar(author) {
 
 /** The person and their handle, as one block. */
 function buildAuthor(item) {
-  const author = el('div', 'author');
+  const author = el("div", "author");
   author.append(buildAvatar(item.author));
 
-  const names = el('div', 'author-names');
-  names.append(el('div', 'author-name', item.author.name));
-  if (item.author.handle) names.append(el('div', 'author-handle', item.author.handle));
+  const names = el("div", "author-names");
+  names.append(el("div", "author-name", item.author.name));
+  if (item.author.handle)
+    names.append(el("div", "author-handle", item.author.handle));
   author.append(names);
 
   return author;
@@ -219,8 +235,8 @@ function buildRails(item) {
   const ranked = rankReplies(usableReplies(item));
   const { left, right, around } = arrangeReplies(ranked, state.layout);
 
-  const leftRail = el('aside', `rail rail-left${around ? ' is-around' : ''}`);
-  const rightRail = el('aside', `rail rail-right${around ? ' is-around' : ''}`);
+  const leftRail = el("aside", `rail rail-left${around ? " is-around" : ""}`);
+  const rightRail = el("aside", `rail rail-right${around ? " is-around" : ""}`);
 
   return {
     leftRail,
@@ -242,20 +258,25 @@ function buildRails(item) {
  */
 function refreshRails(item) {
   const layer = layers[state.activeLayer];
-  if (!layer || !layer.querySelector('.rail-left')) return;
+  if (!layer || !layer.querySelector(".rail-left")) return;
 
   const { leftRail, rightRail, showLeft, showRight } = buildRails(item);
-  layer.querySelector('.rail-left').replaceWith(leftRail);
-  layer.querySelector('.rail-right').replaceWith(rightRail);
-  layer.classList.toggle('has-left', showLeft);
-  layer.classList.toggle('has-right', showRight);
+  layer.querySelector(".rail-left").replaceWith(leftRail);
+  layer.querySelector(".rail-right").replaceWith(rightRail);
+  layer.classList.toggle("has-left", showLeft);
+  layer.classList.toggle("has-right", showRight);
 }
 
 function buildCard(item) {
   // Pages of a thread differ only in what is written and shown; the author,
   // the rails and the badge belong to the card.
   const page = state.parts[state.part] ?? item;
-  const shown = { ...item, title: page.title, text: page.text, media: page.media };
+  const shown = {
+    ...item,
+    title: page.title,
+    text: page.text,
+    media: page.media,
+  };
   const type = primaryMediaType(shown);
   const fragment = document.createDocumentFragment();
   let video = null;
@@ -263,25 +284,28 @@ function buildCard(item) {
   const { leftRail, rightRail, showLeft, showRight } = buildRails(item);
   fragment.append(leftRail);
 
-  const content = el('div', `content${state.layout.justifyBody ? ' justify-body' : ''}`);
+  const content = el(
+    "div",
+    `content${state.layout.justifyBody ? " justify-body" : ""}`,
+  );
 
-  if (type !== 'none') {
-    const media = el('div', 'media');
-    const source = shown.media.find((m) => m.type !== 'none');
+  if (type !== "none") {
+    const media = el("div", "media");
+    const source = shown.media.find((m) => m.type !== "none");
 
-    if (type === 'video') {
-      video = el('video');
+    if (type === "video") {
+      video = el("video");
       video.src = source.url;
       video.autoplay = true;
       video.muted = state.muted;
       video.playsInline = true;
-      video.preload = 'auto';
+      video.preload = "auto";
       media.append(video);
     } else {
-      const img = el('img');
+      const img = el("img");
       img.src = source.url;
-      img.alt = shown.text || shown.title || 'post image';
-      if (type === 'image') img.classList.add('ken-burns');
+      img.alt = shown.text || shown.title || "post image";
+      if (type === "image") img.classList.add("ken-burns");
       media.append(img);
     }
     content.append(media);
@@ -289,35 +313,37 @@ function buildCard(item) {
 
   // The person sits with the words, not stranded at the top of the column:
   // you read who wrote it as you start reading what they wrote.
-  const body = el('div', 'content-body');
+  const body = el("div", "content-body");
   body.append(buildAuthor(item));
-  if (shown.title) body.append(el('h1', 'post-title', shown.title));
-  if (shown.text) body.append(el('p', 'post-text', shown.text));
+  if (shown.title) body.append(el("h1", "post-title", shown.title));
+  if (shown.text) body.append(el("p", "post-text", shown.text));
 
   // Where in the thread you are, under the words it belongs to.
   if (state.parts.length > 1) {
-    body.append(el('p', 'thread-count', `${state.part + 1}/${state.parts.length}`));
+    body.append(
+      el("p", "thread-count", `${state.part + 1}/${state.parts.length}`),
+    );
   }
   content.append(body);
 
-  const meta = el('div', 'meta');
-  const badge = el('span', 'badge', item.platform);
+  const meta = el("div", "meta");
+  const badge = el("span", "badge", item.platform);
   badge.dataset.platform = item.platform;
   meta.append(badge);
   const when = formatWhen(item.publishedAt);
-  if (when) meta.append(el('span', null, when));
+  if (when) meta.append(el("span", null, when));
   content.append(meta);
 
   fragment.append(content);
   fragment.append(rightRail);
 
-  return { fragment, isTextOnly: type === 'none', video, showLeft, showRight };
+  return { fragment, isTextOnly: type === "none", video, showLeft, showRight };
 }
 
 /* ---- the loop --------------------------------------------------------- */
 
 function currentVideo() {
-  return layers[state.activeLayer].querySelector('video');
+  return layers[state.activeLayer].querySelector("video");
 }
 
 /**
@@ -348,14 +374,14 @@ function show(index, part = 0) {
 
   const { fragment, isTextOnly, video, showLeft, showRight } = buildCard(item);
   incoming.replaceChildren(fragment);
-  incoming.classList.toggle('is-text', isTextOnly);
-  incoming.classList.toggle('has-left', showLeft);
-  incoming.classList.toggle('has-right', showRight);
+  incoming.classList.toggle("is-text", isTextOnly);
+  incoming.classList.toggle("has-left", showLeft);
+  incoming.classList.toggle("has-right", showRight);
 
-  incoming.classList.add('is-active');
-  outgoing.classList.remove('is-active');
+  incoming.classList.add("is-active");
+  outgoing.classList.remove("is-active");
   // Stop the outgoing video so it cannot keep playing audio under the new card.
-  const leaving = outgoing.querySelector('video');
+  const leaving = outgoing.querySelector("video");
   if (leaving) leaving.pause();
 
   state.activeLayer = next;
@@ -365,11 +391,11 @@ function show(index, part = 0) {
   state.startedAt = performance.now();
 
   if (video) {
-    video.addEventListener('ended', () => {
+    video.addEventListener("ended", () => {
       if (state.index === index) advance(1);
     });
     // A video that cannot load must not stall the channel.
-    video.addEventListener('error', () => {
+    video.addEventListener("error", () => {
       if (state.index === index) advance(1);
     });
     video.play().catch(() => {
@@ -452,7 +478,9 @@ function tick() {
   if (waitForEnd) {
     const video = currentVideo();
     // Prefer the video's own clock for the bar; fall back to the cap.
-    const total = video?.duration ? Math.min(video.duration * 1000, capMs) : capMs;
+    const total = video?.duration
+      ? Math.min(video.duration * 1000, capMs)
+      : capMs;
     const position = video?.duration ? video.currentTime * 1000 : spent;
     progressFill.style.width = `${progressRatio(position, total) * 100}%`;
     if (spent >= capMs) nextPage();
@@ -465,14 +493,17 @@ function tick() {
 
 /** The next page of this thread, or the next card once it is finished. */
 function nextPage() {
-  if (state.part + 1 < state.parts.length) return show(state.index, state.part + 1);
+  if (state.part + 1 < state.parts.length)
+    return show(state.index, state.part + 1);
   advance(1);
 }
 
 /** The page being shown, for anything that needs its words or its media. */
 function shownPage(item) {
   const page = state.parts[state.part];
-  return page ? { ...item, title: page.title, text: page.text, media: page.media } : item;
+  return page
+    ? { ...item, title: page.title, text: page.text, media: page.media }
+    : item;
 }
 
 /* ---- controls --------------------------------------------------------- */
@@ -493,15 +524,16 @@ function pause(force) {
     else video.play().catch(() => {});
   }
   // Freeze the Ken Burns zoom too, so the whole card stops.
-  for (const img of stage.querySelectorAll('img.ken-burns')) {
-    img.style.animationPlayState = paused ? 'paused' : 'running';
+  for (const img of stage.querySelectorAll("img.ken-burns")) {
+    img.style.animationPlayState = paused ? "paused" : "running";
   }
 }
 
 function toggleMute() {
   state.muted = !state.muted;
   mutedFlag.hidden = !state.muted;
-  for (const video of stage.querySelectorAll('video')) video.muted = state.muted;
+  for (const video of stage.querySelectorAll("video"))
+    video.muted = state.muted;
 }
 
 async function toggleFullscreen() {
@@ -515,27 +547,31 @@ async function toggleFullscreen() {
 
 function openOriginal() {
   const item = queue[state.index];
-  if (item?.originalUrl) window.open(item.originalUrl, '_blank', 'noopener');
+  if (item?.originalUrl) window.open(item.originalUrl, "_blank", "noopener");
 }
 
 function showHud() {
-  document.body.classList.add('show-hud');
+  document.body.classList.add("show-hud");
   clearTimeout(state.hudTimer);
-  state.hudTimer = setTimeout(() => document.body.classList.remove('show-hud'), HUD_IDLE_MS);
+  state.hudTimer = setTimeout(
+    () => document.body.classList.remove("show-hud"),
+    HUD_IDLE_MS,
+  );
 }
 
 const KEYS = {
   // Paging through a thread first: skipping from part two of four to the
   // next card is not what "forward" means while you are reading one.
   ArrowRight: () => nextPage(),
-  ArrowLeft: () => (state.part > 0 ? show(state.index, state.part - 1) : advance(-1)),
-  ' ': () => pause(),
+  ArrowLeft: () =>
+    state.part > 0 ? show(state.index, state.part - 1) : advance(-1),
+  " ": () => pause(),
   m: toggleMute,
   f: toggleFullscreen,
   o: openOriginal,
 };
 
-document.addEventListener('keydown', (event) => {
+document.addEventListener("keydown", (event) => {
   const action = KEYS[event.key] ?? KEYS[event.key.toLowerCase?.()];
   if (!action) return;
   event.preventDefault();
@@ -543,7 +579,7 @@ document.addEventListener('keydown', (event) => {
   action();
 });
 
-document.addEventListener('mousemove', showHud);
+document.addEventListener("mousemove", showHud);
 
 /* ---- queue ------------------------------------------------------------ */
 
@@ -563,7 +599,8 @@ function mergeIntoQueue(items) {
       queue.push(item);
       added += 1;
     } else {
-      const gainedReplies = usableReplies(item).length > usableReplies(queue[at]).length;
+      const gainedReplies =
+        usableReplies(item).length > usableReplies(queue[at]).length;
       queue[at] = item;
       // The replies for this card have just landed, and it is the card being
       // watched: put them on screen rather than making them wait for the
@@ -580,11 +617,15 @@ function mergeIntoQueue(items) {
 function prefetchReplies(fromIndex) {
   if (USE_MOCK || FORCE_EMPTY || !IN_EXTENSION) return;
 
-  for (const id of cardsNeedingReplies(queue, fromIndex, REPLY_PREFETCH_AHEAD)) {
+  for (const id of cardsNeedingReplies(
+    queue,
+    fromIndex,
+    REPLY_PREFETCH_AHEAD,
+  )) {
     if (state.repliesRequested.has(id)) continue;
 
     state.repliesRequested.add(id);
-    sendToWorker({ type: 'REQUEST_REPLIES', id }).then((reply) => {
+    sendToWorker({ type: "REQUEST_REPLIES", id }).then((reply) => {
       // Anything temporary — busy, cooling down, not rendered yet — must
       // leave the card askable again, or it stays bare for good.
       if (reply?.retry || !reply) state.repliesRequested.delete(id);
@@ -593,7 +634,9 @@ function prefetchReplies(fromIndex) {
 }
 
 function refreshPosition() {
-  positionEl.textContent = queue.length ? `${state.index + 1} / ${queue.length}` : '';
+  positionEl.textContent = queue.length
+    ? `${state.index + 1} / ${queue.length}`
+    : "";
 
   // What the channel is doing, where someone can see it without devtools.
   // "It is not renewing" and "it is renewing and you cannot tell" look the
@@ -601,8 +644,8 @@ function refreshPosition() {
   if (!IN_EXTENSION || USE_MOCK) return;
   const fresh = unplayed();
   const last = state.lastAction
-    ? `${state.lastAction.type}${state.lastAction.added ? ` +${state.lastAction.added}` : ''} ${Math.round((Date.now() - state.lastAction.at) / 1000)}s ago`
-    : 'nothing yet';
+    ? `${state.lastAction.type}${state.lastAction.added ? ` +${state.lastAction.added}` : ""} ${Math.round((Date.now() - state.lastAction.at) / 1000)}s ago`
+    : "nothing yet";
   feedEl.textContent = `${fresh} fresh · ${last}`;
 }
 
@@ -612,13 +655,17 @@ async function requestMore() {
   state.refillPending = true;
   try {
     const reply = await sendToWorker({
-      type: 'REQUEST_MORE_CONTENT',
+      type: "REQUEST_MORE_CONTENT",
       remaining: unplayed(),
     });
-    if (reply?.reasons?.length) console.info('[idiotbox] collector:', reply.reasons.join('; '));
+    if (reply?.reasons?.length)
+      console.info("[idiotbox] collector:", reply.reasons.join("; "));
     if (!reply?.added) showEmptyIfIdle(reply);
   } catch (error) {
-    console.warn('[idiotbox] could not reach the background worker:', error.message);
+    console.warn(
+      "[idiotbox] could not reach the background worker:",
+      error.message,
+    );
   } finally {
     state.refillPending = false;
   }
@@ -632,50 +679,53 @@ async function requestMore() {
  * without a collector are shown but marked, rather than quietly missing.
  */
 function renderNetworks() {
-  const logo = document.getElementById('empty-logo');
-  if (logo && !logo.children.length) logo.append(appLogo(''));
+  const logo = document.getElementById("empty-logo");
+  if (logo && !logo.children.length) logo.append(appLogo(""));
 
-  const list = document.getElementById('networks');
+  const list = document.getElementById("networks");
   if (!list || list.children.length) return;
 
   for (const network of NETWORKS) {
     const icon = BRAND_ICONS[network.platform];
     if (!icon) continue;
 
-    const item = el('li', `network${network.collector ? '' : ' is-soon'}`);
+    const item = el("li", `network${network.collector ? "" : " is-soon"}`);
 
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.style.setProperty('--brand', network.brandColor ?? icon.hex);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.style.setProperty("--brand", network.brandColor ?? icon.hex);
     button.title = network.collector
       ? `Open ${icon.title} to sign in`
       : `${icon.title} is not supported yet`;
-    button.setAttribute('aria-label', button.title);
+    button.setAttribute("aria-label", button.title);
     button.disabled = !network.collector;
 
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('viewBox', '0 0 24 24');
-    svg.setAttribute('aria-hidden', 'true');
-    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    path.setAttribute('d', icon.path);
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", icon.path);
     svg.append(path);
     button.append(svg);
 
     if (network.collector) {
-      button.addEventListener('click', () => {
-        window.open(network.url, '_blank', 'noopener');
+      button.addEventListener("click", () => {
+        window.open(network.url, "_blank", "noopener");
       });
     }
 
-    item.append(button, el('span', 'network-name', icon.title));
+    item.append(button, el("span", "network-name", icon.title));
     list.append(item);
   }
 }
 
 const EMPTY_HINTS = {
-  'not logged in to x': 'Open x.com in another tab and sign in, then leave it open.',
-  'no sources enabled': 'No sources are turned on. Open the Idiotbox popup and enable one.',
-  'player not watching': 'Keep this tab visible — Idiotbox only collects while you are watching.',
+  "not logged in to x":
+    "Open x.com in another tab and sign in, then leave it open.",
+  "no sources enabled":
+    "No sources are turned on. Open the Idiotbox popup and enable one.",
+  "player not watching":
+    "Keep this tab visible — Idiotbox only collects while you are watching.",
 };
 
 function showEmptyIfIdle(reply) {
@@ -685,7 +735,7 @@ function showEmptyIfIdle(reply) {
   emptyEl.hidden = false;
   const reason = reply?.reasons?.[0];
   if (reason) {
-    document.getElementById('empty-hint').textContent =
+    document.getElementById("empty-hint").textContent =
       EMPTY_HINTS[reason] ?? `Nothing collected yet (${reason}).`;
   }
 
@@ -709,31 +759,47 @@ function showEmptyIfIdle(reply) {
  * Ticks stop when the tab is hidden — the worker refuses to collect then
  * anyway, and there is no point waking it to be told so.
  */
+/**
+ * One beat of the feed loop.
+ *
+ * Hoisted out of `startFeeding` so coming back to the tab can beat it
+ * immediately: the worker only collects for a player it can see, so after
+ * a spell in the background there is nothing in hand, and waiting out the
+ * full interval before even asking makes the channel look broken.
+ */
+function feedTick() {
+  if (USE_MOCK || FORCE_EMPTY || !IN_EXTENSION) return;
+  if (document.hidden) return;
+  // `visible` rides along: the worker's presence is a heartbeat, and this
+  // is the heartbeat. `upcoming` tells it which cards are worth replies.
+  sendToWorker({
+    type: "FEED_TICK",
+    remaining: unplayed(),
+    upcoming: upcomingIds(),
+    played: reportPlayed(),
+    visible: true,
+  }).then((reply) => {
+    if (!reply) return;
+    if (reply.action) {
+      state.lastAction = {
+        type: reply.action,
+        at: Date.now(),
+        added: reply.added ?? null,
+      };
+      console.info(
+        `[idiotbox] fed: ${reply.action}`,
+        reply.added ?? reply.topics ?? "",
+      );
+    }
+    refreshPosition();
+  });
+}
+
 function startFeeding() {
   if (USE_MOCK || FORCE_EMPTY || !IN_EXTENSION || state.feedTimer) return;
 
-  const tick = () => {
-    if (document.hidden) return;
-    // `visible` rides along: the worker's presence is a heartbeat, and this
-    // is the heartbeat. `upcoming` tells it which cards are worth replies.
-    sendToWorker({
-      type: 'FEED_TICK',
-      remaining: unplayed(),
-      upcoming: upcomingIds(),
-      played: reportPlayed(),
-      visible: true,
-    }).then((reply) => {
-      if (!reply) return;
-      if (reply.action) {
-        state.lastAction = { type: reply.action, at: Date.now(), added: reply.added ?? null };
-        console.info(`[idiotbox] fed: ${reply.action}`, reply.added ?? reply.topics ?? '');
-      }
-      refreshPosition();
-    });
-  };
-
-  state.feedTimer = setInterval(tick, FEED_TICK_MS);
-  tick();
+  state.feedTimer = setInterval(feedTick, FEED_TICK_MS);
+  feedTick();
 }
 
 /**
@@ -797,7 +863,7 @@ function handleDeadContext() {
 
   const plan = planReconnect({ lastAttemptAt });
   announce(plan.message);
-  if (plan.action !== 'reload') return;
+  if (plan.action !== "reload") return;
 
   try {
     sessionStorage.setItem(RECONNECT_KEY, String(Date.now()));
@@ -817,16 +883,18 @@ function announce(text) {
 /** Let the worker know whether anybody is actually watching. */
 function reportPresence() {
   if (USE_MOCK || !IN_EXTENSION) return;
-  sendToWorker({ type: 'PLAYER_READY' });
+  sendToWorker({ type: "PLAYER_READY" });
 
-  document.addEventListener('visibilitychange', () => {
-    sendToWorker({ type: 'PLAYER_VISIBILITY', visible: !document.hidden });
+  document.addEventListener("visibilitychange", () => {
+    sendToWorker({ type: "PLAYER_VISIBILITY", visible: !document.hidden });
+    // Back on screen: ask now. Nothing was collected while it was hidden.
+    if (!document.hidden) feedTick();
   });
 
-  window.addEventListener('pagehide', () => {
+  window.addEventListener("pagehide", () => {
     clearInterval(state.feedTimer);
     state.feedTimer = null;
-    sendToWorker({ type: 'PLAYER_CLOSED' });
+    sendToWorker({ type: "PLAYER_CLOSED" });
   });
 }
 
@@ -865,10 +933,11 @@ async function main() {
     // The worker writes straight to storage, so new items show up here
     // without the player having to poll.
     chrome.storage.onChanged.addListener((changes, area) => {
-      if (area !== 'local') return;
+      if (area !== "local") return;
 
       // Settings apply to the next card rather than interrupting this one.
-      if (changes[SETTINGS_KEY]) applySettings(resolveSettings(changes[SETTINGS_KEY].newValue));
+      if (changes[SETTINGS_KEY])
+        applySettings(resolveSettings(changes[SETTINGS_KEY].newValue));
 
       if (!changes[QUEUE_KEY]) return;
       const added = mergeIntoQueue(changes[QUEUE_KEY].newValue ?? []);

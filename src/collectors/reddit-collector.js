@@ -94,6 +94,11 @@ function extractBody() {
 }
 
 /** Injected, on a post page: have the comments rendered yet? */
+/** Injected: a listing is ready when at least one post is drawn. */
+function isListReady() {
+  return Boolean(document.querySelector('shreddit-post'));
+}
+
 function isReady() {
   return Boolean(document.querySelector('shreddit-comment'));
 }
@@ -220,7 +225,7 @@ export class RedditCollector extends BaseCollector {
       platform: 'reddit',
       urlPatterns: REDDIT_URL_PATTERNS,
       openUrl: 'https://www.reddit.com/',
-      page: { isLoggedIn, extractVisibleItems, extractReplies, extractBody, isReady },
+      page: { isLoggedIn, extractVisibleItems, extractReplies, extractBody, isReady, isListReady },
     });
   }
 

@@ -22,6 +22,10 @@ READY_POLL.intervalMs = 5;
  * means re-importing it with the same storage behind it.
  */
 function fakeChrome({ storage = new Map(), page = {} } = {}) {
+  // A real feed page has rendered by the time it is read — the collector
+  // waits for exactly that. Tests about the waiting override it.
+  page = { isListReady: true, ...page };
+
   const listeners = { message: [], removed: [], updated: [] };
   const event = (bucket) => ({
     addListener: (fn) => listeners[bucket].push(fn),
@@ -470,4 +474,46 @@ test('a post page hands back the thread as well as the replies', async () => {
     ['and another thing', 'finally'],
   );
   assert.equal(updated.replies.length, 1, 'the thread is not also listed as replies');
+});
+
+/* ---- reading a page before it has drawn anything ----------------------- */
+
+test('collection waits for the feed to render instead of reading an empty page', async () => {
+  // Measured on a cold X search page: it reported load complete, logged in,
+  // with the account chrome up — and zero posts, which appeared 660ms later.
+  // Reading at that moment reports the platform as having nothing new.
+  let polls = 0;
+  const world = fakeChrome({
+    page: {
+      ...pageWithPosts,
+      isListReady: () => {
+        polls += 1;
+        return polls > 2;
+      },
+      extractVisibleItems: () => (polls > 2 ? [rawPost('11'), rawPost('12')] : []),
+    },
+  });
+
+  const send = await boot(world, 23);
+  await send({ type: 'PLAYER_READY' });
+  const result = await send({ type: 'REQUEST_MORE_CONTENT', remaining: 0 });
+
+  assert.ok(polls > 2, `it should have polled, polled ${polls} times`);
+  assert.ok(result.added > 0, `expected posts once the feed rendered: ${JSON.stringify(result)}`);
+});
+
+test('a feed that never renders says so rather than reporting nothing new', async () => {
+  const world = fakeChrome({
+    page: { ...pageWithPosts, isListReady: () => false },
+  });
+
+  const send = await boot(world, 24);
+  await send({ type: 'PLAYER_READY' });
+  const result = await send({ type: 'REQUEST_MORE_CONTENT', remaining: 0 });
+
+  assert.equal(result.added, 0);
+  assert.ok(
+    result.reasons.some((reason) => reason.includes('did not render')),
+    JSON.stringify(result.reasons),
+  );
 });

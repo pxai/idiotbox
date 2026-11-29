@@ -83,6 +83,17 @@ export class BaseCollector {
     return typeof this.page.extractReplies === 'function';
   }
 
+  /**
+   * Wait for a feed page to actually draw its posts.
+   *
+   * Collectors that cannot say are assumed ready: the caller still reads
+   * what is there and scrolls, so the worst case is the old behaviour.
+   */
+  async waitUntilListReady(timeoutMs = READY_POLL.timeoutMs, intervalMs = READY_POLL.intervalMs) {
+    if (typeof this.page.isListReady !== 'function') return true;
+    return this.#pollUntil(this.page.isListReady, timeoutMs, intervalMs);
+  }
+
   /** Can it tell a thread — the author continuing — from a reply? */
   get supportsThread() {
     return typeof this.page.extractThread === 'function';
@@ -189,6 +200,22 @@ export class BaseCollector {
       console.warn(`[${this.platform}] failed to read a thread:`, error.message);
       return [];
     }
+  }
+
+  /** Poll a cheap page predicate until it says yes, or time runs out. */
+  async #pollUntil(predicate, timeoutMs, intervalMs) {
+    const deadline = Date.now() + timeoutMs;
+
+    while (Date.now() < deadline) {
+      try {
+        if (await this.#inject(predicate)) return true;
+      } catch {
+        // Tab still navigating; try again on the next turn.
+      }
+      await this.pause(intervalMs);
+    }
+
+    return false;
   }
 
   /** Run one of the self-contained page functions in a tab. */
@@ -320,16 +347,6 @@ export class BaseCollector {
       return true;
     }
 
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-      try {
-        if (await this.#inject(this.page.isReady)) return true;
-      } catch {
-        // Tab still navigating; try again on the next turn.
-      }
-      await this.pause(intervalMs);
-    }
-
-    return false;
+    return this.#pollUntil(this.page.isReady, timeoutMs, intervalMs);
   }
 }

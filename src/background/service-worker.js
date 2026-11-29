@@ -131,6 +131,14 @@ async function collectFrom(platform, { urgent = false } = {}) {
           return { items: [], reason: `not logged in to ${platform}` };
         }
 
+        // `load` fires on the shell, not on the feed. Measured on a cold X
+        // search page: it reported complete, logged in, with the account
+        // chrome drawn — and zero posts, which appeared 660ms later. Reading
+        // at that moment reads an empty page and calls the platform quiet.
+        if (!(await collector.waitUntilListReady())) {
+          return { items: [], reason: `${platform} feed did not render` };
+        }
+
         const seen = await collector.extractVisibleItems();
 
         // What is on screen is three or four posts — X renders about a
