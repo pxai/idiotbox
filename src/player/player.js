@@ -19,7 +19,7 @@ import {
 import { primaryMediaType, usableReplies } from '../core/schema.js';
 import { DEFAULT_LAYOUT, arrangeReplies } from '../core/layout.js';
 import { DEFAULT_SETTINGS, SETTINGS_KEY, resolveSettings } from '../core/settings.js';
-import { formatCount, rankReplies } from '../core/replies.js';
+import { cardsNeedingReplies, formatCount, rankReplies } from '../core/replies.js';
 import { createQueueManager, QUEUE_KEY } from '../core/queue-manager.js';
 import { planReconnect } from '../core/reconnect.js';
 import { chromeStorage } from '../storage.js';
@@ -32,7 +32,14 @@ const HUD_IDLE_MS = 3_000;
 /** While the queue is empty, keep asking at this interval. */
 const EMPTY_RETRY_MS = 30_000;
 /** How many cards ahead to fetch replies for. Each one costs a page load. */
-const REPLY_PREFETCH_AHEAD = 2;
+/**
+ * How far ahead to ask for replies.
+ *
+ * A reply is a page load behind a ten second floor, while a card can be off
+ * the screen in six. Asking two ahead meant the answer usually arrived after
+ * the card had gone.
+ */
+const REPLY_PREFETCH_AHEAD = 4;
 /**
  * How often to let the worker decide whether anything is worth collecting.
  * A tick is not an action: the worker's own pacing rules decide that, and
@@ -95,6 +102,8 @@ const state = {
   /** Set once the extension has been reloaded out from under this page. */
   contextDead: false,
   lastAction: null,
+  /** The card on screen, so late-arriving replies know where to go. */
+  currentId: null,
   lastWorkerError: null,
   repliesRequested: new Set(),
   feedTimer: null,
@@ -197,17 +206,53 @@ function buildAuthor(item) {
   return author;
 }
 
-function buildCard(item) {
-  const type = primaryMediaType(item);
-  const fragment = document.createDocumentFragment();
-  let video = null;
-
+/**
+ * The two rails for an item, built on their own so replies arriving after
+ * the card is already on screen can be dropped in without rebuilding it.
+ */
+function buildRails(item) {
   // Most valued first, then placed: rank 1 and 2 land level with the post.
   const ranked = rankReplies(usableReplies(item));
   const { left, right, around } = arrangeReplies(ranked, state.layout);
 
   const leftRail = el('aside', `rail rail-left${around ? ' is-around' : ''}`);
-  const leftCount = fillRail(leftRail, left, around, item.platform);
+  const rightRail = el('aside', `rail rail-right${around ? ' is-around' : ''}`);
+
+  return {
+    leftRail,
+    rightRail,
+    // A rail with nothing in it collapses, so a card without replies is not
+    // squeezed into the middle third of the screen for no reason.
+    showLeft: fillRail(leftRail, left, around, item.platform) > 0,
+    showRight: fillRail(rightRail, right, around, item.platform) > 0,
+  };
+}
+
+/**
+ * Put replies on the card that is already showing.
+ *
+ * Replies arrive seconds after the card does — a page load behind a pacing
+ * floor — so a card built once and never touched again is a card you watch
+ * with empty rails. Only the rails are replaced: the media keeps playing,
+ * the Ken Burns pan does not jump, and the dwell timer is not restarted.
+ */
+function refreshRails(item) {
+  const layer = layers[state.activeLayer];
+  if (!layer || !layer.querySelector('.rail-left')) return;
+
+  const { leftRail, rightRail, showLeft, showRight } = buildRails(item);
+  layer.querySelector('.rail-left').replaceWith(leftRail);
+  layer.querySelector('.rail-right').replaceWith(rightRail);
+  layer.classList.toggle('has-left', showLeft);
+  layer.classList.toggle('has-right', showRight);
+}
+
+function buildCard(item) {
+  const type = primaryMediaType(item);
+  const fragment = document.createDocumentFragment();
+  let video = null;
+
+  const { leftRail, rightRail, showLeft, showRight } = buildRails(item);
   fragment.append(leftRail);
 
   const content = el('div', `content${state.layout.justifyBody ? ' justify-body' : ''}`);
@@ -251,20 +296,9 @@ function buildCard(item) {
   content.append(meta);
 
   fragment.append(content);
-
-  const rightRail = el('aside', `rail rail-right${around ? ' is-around' : ''}`);
-  const rightCount = fillRail(rightRail, right, around, item.platform);
   fragment.append(rightRail);
 
-  return {
-    fragment,
-    isTextOnly: type === 'none',
-    video,
-    // A rail with nothing in it collapses, so a card without replies is not
-    // squeezed into the middle third of the screen for no reason.
-    showLeft: leftCount > 0,
-    showRight: rightCount > 0,
-  };
+  return { fragment, isTextOnly: type === 'none', video, showLeft, showRight };
 }
 
 /* ---- the loop --------------------------------------------------------- */
@@ -276,6 +310,8 @@ function currentVideo() {
 function show(index) {
   const item = queue[index];
   if (!item) return;
+
+  state.currentId = item.id;
 
   if (!state.played.has(item.id)) {
     state.played.add(item.id);
@@ -323,7 +359,7 @@ function show(index) {
   if (state.paused) pause(true);
 
   // Ask for more while there is still something left to play.
-  if (needsRefill(queue.length - (index + 1))) requestMore();
+  if (needsRefill(unplayed())) requestMore();
   prefetchReplies(index);
 }
 
@@ -491,7 +527,12 @@ function mergeIntoQueue(items) {
       queue.push(item);
       added += 1;
     } else {
+      const gainedReplies = usableReplies(item).length > usableReplies(queue[at]).length;
       queue[at] = item;
+      // The replies for this card have just landed, and it is the card being
+      // watched: put them on screen rather than making them wait for the
+      // next one, which is what "I do not see comments" looked like.
+      if (gainedReplies && item.id === state.currentId) refreshRails(item);
     }
   }
 
@@ -499,24 +540,18 @@ function mergeIntoQueue(items) {
   return added;
 }
 
-/**
- * Ask for replies on the cards coming up — never the one on screen, since
- * re-rendering it would restart its dwell timer mid-card.
- */
+/** Ask for replies on the card showing and the ones coming up. */
 function prefetchReplies(fromIndex) {
   if (USE_MOCK || FORCE_EMPTY || !IN_EXTENSION) return;
 
-  for (let step = 1; step <= REPLY_PREFETCH_AHEAD; step += 1) {
-    const item = queue[fromIndex + step];
-    if (!item) return;
-    if (state.repliesRequested.has(item.id)) continue;
-    if (item.repliesFetchedAt || item.replies?.length) continue;
+  for (const id of cardsNeedingReplies(queue, fromIndex, REPLY_PREFETCH_AHEAD)) {
+    if (state.repliesRequested.has(id)) continue;
 
-    state.repliesRequested.add(item.id);
-    sendToWorker({ type: 'REQUEST_REPLIES', id: item.id }).then((reply) => {
+    state.repliesRequested.add(id);
+    sendToWorker({ type: 'REQUEST_REPLIES', id }).then((reply) => {
       // Anything temporary — busy, cooling down, not rendered yet — must
       // leave the card askable again, or it stays bare for good.
-      if (reply?.retry || !reply) state.repliesRequested.delete(item.id);
+      if (reply?.retry || !reply) state.repliesRequested.delete(id);
     });
   }
 }
@@ -833,3 +868,16 @@ async function main() {
 }
 
 main();
+
+/*
+ * A door into the player for the mock page only.
+ *
+ * Replies arriving after their card is on screen is the behaviour that was
+ * broken, and it cannot be seen in a unit test or triggered by hand: it
+ * needs a card rendered bare and then updated. The mock page is the
+ * development harness, so it carries the handle. Nothing is exposed in the
+ * extension itself.
+ */
+if (USE_MOCK) {
+  window.__idiotbox = { state, queue, show, mergeIntoQueue, refreshRails };
+}

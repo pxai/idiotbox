@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatCount, parseCount, rankReplies, replyScore } from '../src/core/replies.js';
+import { cardsNeedingReplies, formatCount, parseCount, rankReplies, replyScore } from '../src/core/replies.js';
 
 const reply = (text, score) => ({ text, score, metrics: { likes: score } });
 
@@ -74,4 +74,38 @@ test('formatCount shortens for the screen', () => {
   assert.equal(formatCount(18_400), '18K');
   assert.equal(formatCount(2_000_000), '2M');
   assert.equal(formatCount(null), '');
+});
+
+/* ---- which cards get asked about --------------------------------------- */
+
+const card = (id, extra = {}) => ({ id, originalUrl: `https://x.com/u/status/${id}`, ...extra });
+
+test('the card on screen is asked about first', () => {
+  // It used to be skipped, to protect its dwell timer from a re-render. So
+  // the first card of every session had empty rails, and so did every card
+  // whose replies had not arrived before it came up.
+  const queue = [card('a'), card('b'), card('c')];
+  assert.deepEqual(cardsNeedingReplies(queue, 0, 2), ['a', 'b', 'c']);
+});
+
+test('cards that already have replies are not asked again', () => {
+  const queue = [
+    card('a', { replies: [{ text: 'hi' }] }),
+    card('b', { repliesFetchedAt: 123 }),
+    card('c'),
+  ];
+  assert.deepEqual(cardsNeedingReplies(queue, 0, 3), ['c']);
+});
+
+test('a card with no post url cannot have replies fetched', () => {
+  const queue = [{ id: 'a' }, card('b')];
+  assert.deepEqual(cardsNeedingReplies(queue, 0, 2), ['b']);
+});
+
+test('it looks only as far ahead as asked, and never past the end', () => {
+  const queue = [card('a'), card('b'), card('c'), card('d')];
+  assert.deepEqual(cardsNeedingReplies(queue, 0, 1), ['a', 'b']);
+  assert.deepEqual(cardsNeedingReplies(queue, 3, 4), ['d']);
+  assert.deepEqual(cardsNeedingReplies(queue, 9, 4), []);
+  assert.deepEqual(cardsNeedingReplies(undefined, 0, 4), []);
 });

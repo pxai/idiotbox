@@ -420,6 +420,22 @@ in `let`s.
 - [x] The HUD says what the feeder is doing: fresh cards and the last action
 - [x] The running version is on screen and in both consoles — v0.2.0
 
+## Milestone 20 — The comments actually show up ✅
+
+- [x] **Replies were fetched and never rendered.** The rails are built once
+      when the card appears, and replies arrive seconds later — a page load
+      behind a ten second floor — so the card you were watching kept the
+      empty rails it was born with. The data was in storage the whole time
+- [x] `refreshRails` swaps the rails in place: media keeps playing, the
+      dwell timer is untouched
+- [x] The card on screen is asked about too. It used to be skipped to
+      protect its dwell, which meant the first card of every session, and
+      every card whose fetch was late, stayed bare
+- [x] Look four cards ahead instead of two, since a fetch is slower than a
+      short card
+- [x] Verified in the browser: a card rendered bare, replies merged in, six
+      rails appear and `startedAt` is unchanged
+
 ## Backlog (not MVP)
 
 - [ ] Instagram collector (re-add `https://www.instagram.com/*` to `host_permissions` with it)
