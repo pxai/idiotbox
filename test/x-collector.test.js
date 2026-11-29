@@ -219,3 +219,16 @@ test('parts with nothing in them are dropped', () => {
   assert.deepEqual(normalizeXThread([{ text: '   ' }, {}, null]), []);
   assert.deepEqual(normalizeXThread(undefined), []);
 });
+
+test('an image found on a preview card is media like any other', () => {
+  // A post whose body is a link shows its picture as a preview card rather
+  // than a tweetPhoto. It reads as "a tweet with text and a picture" to
+  // anyone watching, and the collector used to drop it.
+  const item = normalizeXPost({
+    permalink: 'https://x.com/u/status/9',
+    text: 'worth reading',
+    imageUrl: 'https://pbs.twimg.com/card_img/9/abc?format=jpg&name=medium',
+  });
+  assert.equal(item.media.length, 1);
+  assert.equal(item.media[0].type, 'image');
+});

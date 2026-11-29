@@ -88,7 +88,24 @@ function extractVisibleItems() {
         article.querySelector('[data-testid="Tweet-User-Avatar"] img') ||
         article.querySelector('img[src*="profile_images"]');
 
-      const photoEl = article.querySelector('[data-testid="tweetPhoto"] img');
+      // The picture is not always a `tweetPhoto`. A post whose body is a
+      // link shows its image as a preview card — which reads as "a tweet
+      // with text and a picture" to anyone watching, and was being dropped.
+      // Counted on a live timeline: the old lookup found 4 of 6 posts with
+      // media, this finds 6.
+      const photoEl =
+        article.querySelector('[data-testid="tweetPhoto"] img') ||
+        article.querySelector('[data-testid^="card.layout"] img') ||
+        [...article.querySelectorAll('img')].find((img) => {
+          try {
+            const url = new URL(img.src);
+            return url.hostname === 'pbs.twimg.com' && !url.pathname.includes('profile_images');
+          } catch {
+            return false;
+          }
+        }) ||
+        null;
+
       const videoEl = article.querySelector('video');
       const textEl = article.querySelector('[data-testid="tweetText"]');
 
@@ -179,7 +196,20 @@ function extractThread() {
 
     try {
       const textEl = article.querySelector('[data-testid="tweetText"]');
-      const photoEl = article.querySelector('[data-testid="tweetPhoto"] img');
+      // Same three-step lookup as the timeline: a part of a thread can be a
+      // link with a preview card just as a post can.
+      const photoEl =
+        article.querySelector('[data-testid="tweetPhoto"] img') ||
+        article.querySelector('[data-testid^="card.layout"] img') ||
+        [...article.querySelectorAll('img')].find((img) => {
+          try {
+            const url = new URL(img.src);
+            return url.hostname === 'pbs.twimg.com' && !url.pathname.includes('profile_images');
+          } catch {
+            return false;
+          }
+        }) ||
+        null;
       const videoEl = article.querySelector('video');
 
       parts.push({

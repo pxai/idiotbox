@@ -467,6 +467,16 @@ in `let`s.
 - [x] Coming back to the tab ticks immediately rather than waiting out the
       ten second interval with an empty queue
 
+## Milestone 23 — The missing pictures ✅
+
+- [x] **A post whose body is a link shows its image as a preview card**, not
+      a `tweetPhoto`, and the collector only looked for `tweetPhoto`. On a
+      live timeline that was 4 of 6 posts with media found; now 6 of 6
+- [x] Same three-step lookup for thread parts
+- [x] Ruled out on the way: the layout (media never drops below ~240px even
+      under a 4000-character post) and image loading (X's CDN serves the
+      player fine, and no CSP is declared)
+
 ## Backlog (not MVP)
 
 - [ ] Instagram collector (re-add `https://www.instagram.com/*` to `host_permissions` with it)
