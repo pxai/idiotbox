@@ -384,6 +384,13 @@ six seconds. So replies almost always land *after* the card they belong to
 is already on screen, and a card built once and never touched again is a
 card you watch with empty rails.
 
+- **The card on screen is held back from the played report.** It is marked
+  played the moment it appears, and the worker drops played cards from the
+  queue — so reporting it straight away meant its replies, still a page
+  load away, arrived to find nothing to attach to (`not queued`, which is
+  not retried, so it was never asked again). The card you are actually
+  watching was the one card that could never have comments, on either
+  platform. `playedToReport` holds it until the channel moves on.
 - **`refreshRails(item)` puts them on the card being watched.** Only the
   rails are replaced — the media keeps playing, the Ken Burns pan does not
   jump and the dwell timer is not restarted, which is what made skipping

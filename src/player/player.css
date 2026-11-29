@@ -506,6 +506,33 @@ kbd {
  * On the empty screen the logo is the only thing with any weight, so it
  * carries the top half rather than sitting as a small mark above the text.
  */
+/*
+ * The channel bug, top left. Always there, like a TV station's: quiet
+ * enough to ignore while you are reading, and the one thing on screen that
+ * says what you are watching once the HUD has faded.
+ *
+ * It sits inside the same safe area as the content, because the corners of
+ * a television are not to be trusted.
+ */
+.brand {
+  position: fixed;
+  top: clamp(1.2rem, 3vh, 2.4rem);
+  left: clamp(1.4rem, 2.6vw, 3rem);
+  z-index: 30;
+  display: block;
+  width: clamp(26px, 2.1vw, 40px);
+  height: clamp(26px, 2.1vw, 40px);
+  color: var(--accent);
+  opacity: 0.75;
+  pointer-events: none;
+}
+
+.brand svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 .empty-logo {
   display: block;
   width: clamp(72px, 9vw, 132px);

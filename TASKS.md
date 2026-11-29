@@ -477,6 +477,20 @@ in `let`s.
       under a 4000-character post) and image loading (X's CDN serves the
       player fine, and no CSP is declared)
 
+## Milestone 24 — The comments, again, and a channel bug ✅
+
+- [x] **The card on screen was being deleted before its replies arrived.**
+      It is marked played the moment it appears; the worker drops played
+      cards from the queue; a reply fetch is a page load behind a pacing
+      floor. It landed to find `not queued` — which is not retried — so the
+      card being watched could never have comments, on X or Reddit
+- [x] `playedToReport` holds the on-screen card back until the channel
+      moves on; pure, and tested at both ends
+- [x] A worker test that models the real message order rather than a tidy
+      one, which is why the earlier reply tests all passed
+- [x] The logo sits top left as a channel bug: always on, quiet, inside the
+      safe area
+
 ## Backlog (not MVP)
 
 - [ ] Instagram collector (re-add `https://www.instagram.com/*` to `host_permissions` with it)

@@ -517,3 +517,51 @@ test('a feed that never renders says so rather than reporting nothing new', asyn
     JSON.stringify(result.reasons),
   );
 });
+
+test('the card on screen can still be given replies', async () => {
+  // The real sequence, which the tidier tests above do not model: the
+  // player shows a card, reports it played on the next tick, and asks for
+  // its replies — all within a few seconds of each other.
+  const world = fakeChrome({
+    page: {
+      ...pageWithPosts,
+      extractReplies: [{ text: 'a reply', handle: '@a', name: 'A', metricsLabel: '9 likes' }],
+    },
+  });
+  const send = await boot(world, 25);
+
+  await send({ type: 'PLAYER_READY' });
+  await send({ type: 'REQUEST_MORE_CONTENT', remaining: 0 });
+
+  const queued = world.storage.get('queue') ?? [];
+  const onScreen = queued[0];
+  const next = queued[1];
+
+  // The player shows card one and ticks. It holds back the card on screen
+  // from the played report, precisely so this can work.
+  await send({
+    type: 'FEED_TICK',
+    remaining: queued.length - 1,
+    upcoming: [onScreen.id, next.id],
+    played: [],
+    visible: true,
+  });
+
+  // ...and asks for the replies of the card it is showing.
+  const reply = await send({ type: 'REQUEST_REPLIES', id: onScreen.id });
+  assert.ok(
+    reply.attached > 0 || reply.retry,
+    `the card being watched must still be answerable: ${JSON.stringify(reply)}`,
+  );
+
+  // Whereas a card it has moved past is dropped, and that is correct.
+  await send({
+    type: 'FEED_TICK',
+    remaining: queued.length - 2,
+    upcoming: [next.id],
+    played: [onScreen.id],
+    visible: true,
+  });
+  const left = (world.storage.get('queue') ?? []).map((i) => i.id);
+  assert.ok(!left.includes(onScreen.id), 'a card left behind is dropped');
+});

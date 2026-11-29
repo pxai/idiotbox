@@ -116,6 +116,32 @@ export function nextUnplayedIndex(queue, index, played) {
   return -1;
 }
 
+/**
+ * Split played-card ids into the ones to report and the one to hold.
+ *
+ * A card is marked played the moment it is shown, and the worker drops
+ * played cards from the queue. But the replies for that card are still on
+ * their way — a page load behind a pacing floor — and they cannot be
+ * attached to a card that is no longer queued. So the card on screen is
+ * held back until the channel moves on, or the card you are actually
+ * watching is the one card that can never have comments.
+ *
+ * @param {string[]} pending ids played since the last report
+ * @param {string|null} onScreenId the card being watched
+ * @returns {{report: string[], hold: string[]}}
+ */
+export function playedToReport(pending, onScreenId) {
+  const report = [];
+  const hold = [];
+
+  for (const id of pending ?? []) {
+    if (id && id === onScreenId) hold.push(id);
+    else if (id) report.push(id);
+  }
+
+  return { report, hold };
+}
+
 /** How many queued cards have never been shown. */
 export function unplayedCount(queue, played) {
   if (!Array.isArray(queue)) return 0;
