@@ -12,6 +12,7 @@ import {
   dwellFor,
   needsRefill,
   nextUnplayedIndex,
+  playedToReport,
   progressRatio,
   stepIndex,
   unplayedCount,
@@ -82,6 +83,7 @@ const positionEl = document.getElementById("position");
 const noticeEl = document.getElementById("notice");
 const feedEl = document.getElementById("feed-status");
 const versionEl = document.getElementById("version");
+const brandEl = document.getElementById("brand");
 const pausedFlag = document.getElementById("paused-flag");
 const mutedFlag = document.getElementById("muted-flag");
 
@@ -431,9 +433,9 @@ function unplayed() {
  * keeping a growing list that the next worker restart loses anyway.
  */
 function reportPlayed() {
-  const ids = state.playedUnreported;
-  state.playedUnreported = [];
-  return ids;
+  const { report, hold } = playedToReport(state.playedUnreported, state.currentId);
+  state.playedUnreported = hold;
+  return report;
 }
 
 /** The ids coming up, so the worker fetches replies for cards you will see. */
@@ -956,6 +958,9 @@ async function main() {
     versionEl.textContent = `v${version}`;
     console.info(`[idiotbox] player v${version}`);
   }
+
+  // The channel bug, drawn from the same artwork as the toolbar icon.
+  brandEl.append(appLogo(""));
 
   showHud();
   startFeeding();

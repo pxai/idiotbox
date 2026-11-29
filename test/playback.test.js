@@ -6,6 +6,7 @@ import {
   dwellFor,
   needsRefill,
   nextUnplayedIndex,
+  playedToReport,
   progressRatio,
   readingTimeMs,
   stepIndex,
@@ -159,4 +160,17 @@ test('unplayedCount is what the worker decides on', () => {
   assert.equal(unplayedCount(q('a'), new Set(['a'])), 0);
   assert.equal(unplayedCount(q('a', 'b'), new Set()), 2);
   assert.equal(unplayedCount(undefined, new Set()), 0);
+});
+
+test('the card on screen is held back from the played report', () => {
+  // The worker drops played cards from the queue, and replies arrive a page
+  // load later — so reporting the card being watched as played meant it was
+  // the one card that could never be given comments.
+  assert.deepEqual(playedToReport(['a', 'b', 'c'], 'c'), { report: ['a', 'b'], hold: ['c'] });
+});
+
+test('once the channel moves on, it is reported like any other', () => {
+  assert.deepEqual(playedToReport(['c'], 'd'), { report: ['c'], hold: [] });
+  assert.deepEqual(playedToReport([], 'c'), { report: [], hold: [] });
+  assert.deepEqual(playedToReport(undefined, null), { report: [], hold: [] });
 });
