@@ -313,6 +313,19 @@ Both failures are avoided in the same place: `src/core/feeder.js` decides *what*
 `node --test test/service-worker.test.js` boots the real worker against a fake `chrome`,
 which is the only place these show up. Simulate an hour before believing a pacing change.
 
+## The picture is not always a `tweetPhoto`
+
+A post whose body is a link shows its image as a **preview card**
+(`card.layoutLarge.media`), not as `tweetPhoto`. To anyone watching that is
+simply "a tweet with text and a picture", and it was being dropped: counted
+on a live timeline, the old lookup found the image on 4 of 6 posts that had
+one, and the three-step lookup — post photo, then card, then any
+non-avatar `pbs.twimg.com` image — finds all 6.
+
+Selectors like this cannot be unit tested. Run the collector's own
+`extractVisibleItems` source in the console on a live timeline and count
+what comes back, before and after.
+
 ## `load` fires on the shell, not on the feed
 
 Both sites are client-rendered: the tab reports `complete`, the account
