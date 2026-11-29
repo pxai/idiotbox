@@ -195,6 +195,8 @@ const REPLY_RUN_KEY = "__replies";
 const REPLY_COOLDOWN_MS = 10_000;
 const WORK_TAB_KEY = "__work";
 const MAX_REPLIES = 8;
+/** A thread longer than this is a blog post, and the channel has to move on. */
+const MAX_THREAD_PARTS = 8;
 /** Scroll passes per visit: enough to be worth the page load. */
 const SCROLL_PASSES = 3;
 const SCROLL_PASSES_URGENT = 5;
@@ -338,12 +340,16 @@ async function collectRepliesFor(itemId) {
       // without them.
       const ready = await collector.waitUntilReady();
       const replies = ready ? await collector.extractReplies(MAX_REPLIES) : [];
+      // The thread is on this page too, and a second visit for it would be a
+      // page load we did not need.
+      const thread = ready ? await collector.extractThread(MAX_THREAD_PARTS) : [];
       const attempts = (item.replyAttempts ?? 0) + 1;
 
       // We are on the post page anyway, so pick up the body while we are here:
       // Reddit shows only a headline in a listing, and the self-text lives
       // here. Never overwrite text we already have.
       const patch = { replies, replyAttempts: attempts };
+      if (thread.length) patch.thread = thread;
       if (ready && !item.text) {
         const body = await collector.extractBody();
         if (body) patch.text = body;

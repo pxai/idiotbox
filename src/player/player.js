@@ -20,6 +20,7 @@ import { primaryMediaType, usableReplies } from '../core/schema.js';
 import { DEFAULT_LAYOUT, arrangeReplies } from '../core/layout.js';
 import { DEFAULT_SETTINGS, SETTINGS_KEY, resolveSettings } from '../core/settings.js';
 import { cardsNeedingReplies, formatCount, rankReplies } from '../core/replies.js';
+import { threadParts } from '../core/thread.js';
 import { createQueueManager, QUEUE_KEY } from '../core/queue-manager.js';
 import { planReconnect } from '../core/reconnect.js';
 import { chromeStorage } from '../storage.js';
@@ -104,6 +105,9 @@ const state = {
   lastAction: null,
   /** The card on screen, so late-arriving replies know where to go. */
   currentId: null,
+  /** The pages of the card on screen, and which one is up. */
+  parts: [],
+  part: 0,
   lastWorkerError: null,
   repliesRequested: new Set(),
   feedTimer: null,
@@ -248,7 +252,11 @@ function refreshRails(item) {
 }
 
 function buildCard(item) {
-  const type = primaryMediaType(item);
+  // Pages of a thread differ only in what is written and shown; the author,
+  // the rails and the badge belong to the card.
+  const page = state.parts[state.part] ?? item;
+  const shown = { ...item, title: page.title, text: page.text, media: page.media };
+  const type = primaryMediaType(shown);
   const fragment = document.createDocumentFragment();
   let video = null;
 
@@ -259,7 +267,7 @@ function buildCard(item) {
 
   if (type !== 'none') {
     const media = el('div', 'media');
-    const source = item.media.find((m) => m.type !== 'none');
+    const source = shown.media.find((m) => m.type !== 'none');
 
     if (type === 'video') {
       video = el('video');
@@ -272,7 +280,7 @@ function buildCard(item) {
     } else {
       const img = el('img');
       img.src = source.url;
-      img.alt = item.text || item.title || 'post image';
+      img.alt = shown.text || shown.title || 'post image';
       if (type === 'image') img.classList.add('ken-burns');
       media.append(img);
     }
@@ -283,8 +291,13 @@ function buildCard(item) {
   // you read who wrote it as you start reading what they wrote.
   const body = el('div', 'content-body');
   body.append(buildAuthor(item));
-  if (item.title) body.append(el('h1', 'post-title', item.title));
-  if (item.text) body.append(el('p', 'post-text', item.text));
+  if (shown.title) body.append(el('h1', 'post-title', shown.title));
+  if (shown.text) body.append(el('p', 'post-text', shown.text));
+
+  // Where in the thread you are, under the words it belongs to.
+  if (state.parts.length > 1) {
+    body.append(el('p', 'thread-count', `${state.part + 1}/${state.parts.length}`));
+  }
   content.append(body);
 
   const meta = el('div', 'meta');
@@ -307,11 +320,20 @@ function currentVideo() {
   return layers[state.activeLayer].querySelector('video');
 }
 
-function show(index) {
+/**
+ * Show a card, or one page of it.
+ *
+ * A thread is the author continuing their own post, and showing only the
+ * first part shows the setup without the point. Each part is a page of the
+ * same card: same author, same rails, its own reading time.
+ */
+function show(index, part = 0) {
   const item = queue[index];
   if (!item) return;
 
   state.currentId = item.id;
+  state.parts = threadParts(item);
+  state.part = Math.min(Math.max(part, 0), state.parts.length - 1);
 
   if (!state.played.has(item.id)) {
     state.played.add(item.id);
@@ -338,7 +360,7 @@ function show(index) {
 
   state.activeLayer = next;
   state.index = index;
-  state.dwell = dwellFor(item, state.settings.timing);
+  state.dwell = dwellFor(shownPage(item), state.settings.timing);
   state.elapsedBefore = 0;
   state.startedAt = performance.now();
 
@@ -433,12 +455,24 @@ function tick() {
     const total = video?.duration ? Math.min(video.duration * 1000, capMs) : capMs;
     const position = video?.duration ? video.currentTime * 1000 : spent;
     progressFill.style.width = `${progressRatio(position, total) * 100}%`;
-    if (spent >= capMs) advance(1);
+    if (spent >= capMs) nextPage();
     return;
   }
 
   progressFill.style.width = `${progressRatio(spent, durationMs) * 100}%`;
-  if (spent >= durationMs) advance(1);
+  if (spent >= durationMs) nextPage();
+}
+
+/** The next page of this thread, or the next card once it is finished. */
+function nextPage() {
+  if (state.part + 1 < state.parts.length) return show(state.index, state.part + 1);
+  advance(1);
+}
+
+/** The page being shown, for anything that needs its words or its media. */
+function shownPage(item) {
+  const page = state.parts[state.part];
+  return page ? { ...item, title: page.title, text: page.text, media: page.media } : item;
 }
 
 /* ---- controls --------------------------------------------------------- */
@@ -491,8 +525,10 @@ function showHud() {
 }
 
 const KEYS = {
-  ArrowRight: () => advance(1),
-  ArrowLeft: () => advance(-1),
+  // Paging through a thread first: skipping from part two of four to the
+  // next card is not what "forward" means while you are reading one.
+  ArrowRight: () => nextPage(),
+  ArrowLeft: () => (state.part > 0 ? show(state.index, state.part - 1) : advance(-1)),
   ' ': () => pause(),
   m: toggleMute,
   f: toggleFullscreen,

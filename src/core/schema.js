@@ -30,6 +30,7 @@ export function makeItem({
   text = '',
   media = [],
   replies = [],
+  thread = [],
   repliesFetchedAt = null,
   publishedAt = null,
   originalUrl = '',
@@ -45,6 +46,12 @@ export function makeItem({
     },
     title,
     text,
+    // The author continuing their own post: pages of this card, not replies
+    // to it. Normalized here so a thread from any collector looks the same.
+    thread: (Array.isArray(thread) ? thread : []).map((part) => ({
+      text: part?.text ?? '',
+      media: Array.isArray(part?.media) ? part.media : [],
+    })),
     media: media.map((m) => ({
       type: m.type ?? 'none',
       url: m.url ?? null,

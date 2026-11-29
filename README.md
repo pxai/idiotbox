@@ -64,6 +64,9 @@ The app logo lives in `icons/app-logo.svg` and is the source for both the module
 PNGs (`node scripts/build-app-icons.js`, which needs ImageMagick and is not part of the build —
 the PNGs are committed).
 
+A thread is shown as pages of one card, with a `1/n` under the text: → turns the page and only
+moves on to the next card after the last one.
+
 Working on the player UI without an extension context? `player.html?mock=1` plays a hardcoded mock
 queue, so it runs from any local static server; add `&empty=1` to see the empty state and its
 network picker, or `&replies=around|both|left|right|off` to try the layouts.

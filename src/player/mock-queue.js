@@ -94,4 +94,37 @@ export const MOCK_QUEUE = [
     originalUrl: 'https://www.reddit.com/r/videos/comments/mock2/',
     collectedAt: Date.now(),
   }),
+  makeItem({
+    id: 'x_thread',
+    platform: 'x',
+    author: { name: 'Grace Hopper', handle: '@grace', avatarUrl: AVATARS.grace },
+    text: 'A ship in port is safe, but that is not what ships are built for. A thread on why we kept the nanoseconds.',
+    originalUrl: 'https://x.com/grace/status/5',
+    publishedAt: '2026-11-28T09:30:00.000Z',
+    thread: [
+      {
+        text: 'I used to hand out pieces of wire, 11.8 inches long: the distance light travels in a nanosecond.',
+        media: [],
+      },
+      {
+        text: 'Engineers would ask why a satellite call took so long. I would hold up the wire and let them count.',
+        media: [],
+      },
+      { text: 'You cannot argue with a piece of wire. That is the whole trick of teaching.', media: [] },
+    ],
+    replies: [
+      {
+        author: { name: 'Ada Lovelace', handle: '@ada' },
+        text: 'The wire is the argument.',
+        metrics: { likes: 2100 },
+        score: 2100,
+      },
+      {
+        author: { name: 'Alan Turing', handle: '@alan' },
+        text: 'Stealing this for Tuesday.',
+        metrics: { likes: 870 },
+        score: 870,
+      },
+    ],
+  }),
 ];

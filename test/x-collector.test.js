@@ -2,12 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isValidItem } from '../src/core/schema.js';
 import {
+  XCollector,
   cleanTrendName,
   normalizeXPost,
   normalizeXReply,
+  normalizeXThread,
   statusIdFrom,
   trendSearchUrl,
-  XCollector,
 } from '../src/collectors/x-collector.js';
 
 const raw = {
@@ -193,4 +194,28 @@ test('a number that is part of the trend is kept', () => {
   // Only a bare rank is dropped, not a trend that happens to contain digits.
   assert.equal(cleanTrendName(['7', '·', 'Trending', '2026 World Cup']), '2026 World Cup');
   assert.equal(cleanTrendName(['12', '·', 'Music · Trending', 'F1']), 'F1');
+});
+
+/* ---- threads ----------------------------------------------------------- */
+
+test('thread parts keep their text and pick up an image', () => {
+  const parts = normalizeXThread([
+    { text: '  one  ', imageUrl: null, videoPoster: null },
+    { text: 'two', imageUrl: 'https://pbs/i.jpg', videoPoster: null },
+  ]);
+  assert.equal(parts[0].text, 'one');
+  assert.deepEqual(parts[0].media, []);
+  assert.equal(parts[1].media[0].url, 'https://pbs/i.jpg');
+});
+
+test('a video part falls back to its poster, as a post does', () => {
+  // X serves timeline video as blobs that are useless outside the page.
+  const [part] = normalizeXThread([{ text: 'watch', videoPoster: 'https://pbs/p.jpg' }]);
+  assert.equal(part.media[0].type, 'image');
+  assert.equal(part.media[0].url, 'https://pbs/p.jpg');
+});
+
+test('parts with nothing in them are dropped', () => {
+  assert.deepEqual(normalizeXThread([{ text: '   ' }, {}, null]), []);
+  assert.deepEqual(normalizeXThread(undefined), []);
 });

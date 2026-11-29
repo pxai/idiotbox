@@ -446,3 +446,28 @@ test('a tab the user opened is never used for collection', async () => {
   assert.ok(world.created.length >= 1, 'it should open its own tab instead');
   assert.ok(!world.scripted.includes(theirs.id), 'their tab must never be scripted');
 });
+
+test('a post page hands back the thread as well as the replies', async () => {
+  // Both are on the same page, and a second visit for the thread would be a
+  // page load we did not need.
+  const world = fakeChrome({
+    page: {
+      ...pageWithPosts,
+      extractReplies: [{ text: 'someone else', handle: '@other', name: 'O', metricsLabel: '5 likes' }],
+      extractThread: [{ text: 'and another thing' }, { text: 'finally' }],
+    },
+  });
+  const send = await boot(world, 22);
+
+  await send({ type: 'PLAYER_READY' });
+  await send({ type: 'REQUEST_MORE_CONTENT', remaining: 0 });
+  const [first] = world.storage.get('queue') ?? [];
+  await send({ type: 'REQUEST_REPLIES', id: first.id });
+
+  const updated = (world.storage.get('queue') ?? []).find((i) => i.id === first.id);
+  assert.deepEqual(
+    updated.thread.map((p) => p.text),
+    ['and another thing', 'finally'],
+  );
+  assert.equal(updated.replies.length, 1, 'the thread is not also listed as replies');
+});
