@@ -15,8 +15,14 @@ Status: **MVP feature-complete, pending a live run.** See [TASKS.md](./TASKS.md)
 
 The project page — what it is, with screenshots — is at
 [pxai.github.io/idiotbox](https://pxai.github.io/idiotbox/), built from
-[`docs/`](./docs). It is plain HTML with no build step and no third-party anything: edit
-`docs/index.html` and push.
+[`docs/`](./docs), along with the
+[privacy policy](https://pxai.github.io/idiotbox/privacy.html) the Chrome Web Store
+requires. Both are plain HTML sharing one stylesheet, with no build step and no
+third-party anything: edit and push.
+
+Submitting to the store? The single-purpose statement, the permission justifications and
+the data-practice answers are kept in [CHROME-WEB-STORE.md](./CHROME-WEB-STORE.md), with
+upload-ready screenshots in `docs/media/store-*.png`.
 
 ## Try it in Chrome
 

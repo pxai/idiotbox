@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Privacy policy — Idiotbox</title>
+    <meta
+      name="description"
+      content="Idiotbox collects nothing, sends nothing and has no server. What it reads,
+               what it keeps on your device, and why it asks for each permission."
+    />
+    <link rel="icon" href="media/icon.png" />
+    <link rel="stylesheet" href="site.css" />
+  </head>
+
+  <body>
+    <header>
+      <div class="wrap bar">
+        <img src="media/logo.svg" alt="" width="26" height="26" />
+        <strong>Idiotbox</strong>
+        <nav>
+          <a class="sec" href="index.html">Home</a>
+          <a class="sec" href="index.html#install">Install</a>
+          <a href="https://github.com/pxai/idiotbox">GitHub</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <section class="doc">
+        <div class="wrap">
+          <h1 class="doc-title">Privacy policy</h1>
+          <p class="sub">
+            Idiotbox has no server, no account and no analytics. Nothing it reads leaves
+            your computer. The rest of this page explains exactly what that means.
+          </p>
+          <p class="note">Last updated 29 November 2026 · applies to Idiotbox 0.2.0 and later</p>
+
+          <h2>What Idiotbox does</h2>
+          <p>
+            Idiotbox plays social feeds you are already signed in to as a fullscreen,
+            automatically advancing channel. While it is playing it opens one pinned, muted
+            tab of its own on a supported site, reads the posts the page has rendered, and
+            shows them to you one at a time. It closes that tab when you stop watching.
+          </p>
+
+          <h2>What it reads</h2>
+          <p>
+            Only what is on the page in front of it, on
+            <code>x.com</code>, <code>twitter.com</code> and <code>reddit.com</code>: the
+            text of posts and replies, author names and handles, timestamps, like and score
+            counts, and the addresses of images and videos. These are the same posts you
+            would see if you opened those sites yourself, in the same browser session.
+          </p>
+          <p>
+            It does not read your password, your cookies, your direct messages, your email,
+            your browsing history, or any other site. It never posts, replies, likes,
+            follows or changes anything on your accounts.
+          </p>
+
+          <h2>What it stores, and where</h2>
+          <ul class="plain">
+            <li><b>On your device only</b>, using the browser's own extension storage (<code>chrome.storage.local</code>).</li>
+            <li><b>The queue</b> of posts waiting to be shown. Cards are discarded as you watch them.</li>
+            <li><b>Your settings</b>: which sources are on, timing, mute, and similar preferences.</li>
+            <li><b>A little pacing state</b>, so the channel keeps its place when Chrome suspends the extension.</li>
+          </ul>
+          <p>
+            None of it is synced to another device or to any account. Removing the extension
+            removes all of it.
+          </p>
+
+          <h2>What is transmitted</h2>
+          <p>
+            <b>Nothing.</b> There is no backend, no API key, no telemetry, no crash
+            reporting, no analytics and no advertising. The extension makes no network
+            request of its own — it draws with the fonts already on your computer, and the
+            brand icons it shows are bundled in the package rather than fetched. The only
+            network traffic is your own browser
+            loading the social sites you are signed in to, exactly as it would if you had
+            opened them yourself.
+          </p>
+          <p>
+            Because nothing is collected or transmitted, there is nothing to sell, share or
+            hand to a third party, and no data of yours can be used to determine
+            creditworthiness or for lending purposes.
+          </p>
+
+          <h2>Permissions, and why each one is needed</h2>
+          <dl class="perms">
+            <dt><code>storage</code></dt>
+            <dd>
+              Keeps the queue, your settings and pacing state on your device, so the channel
+              survives Chrome suspending the extension.
+            </dd>
+
+            <dt><code>tabs</code></dt>
+            <dd>
+              Opens the extension's own pinned, muted tab, waits for it to finish loading,
+              and closes it afterwards. It also checks that the tab it is about to read is
+              still its own and still on the expected address, so it never touches a tab you
+              opened.
+            </dd>
+
+            <dt><code>scripting</code></dt>
+            <dd>
+              Runs small bundled functions inside that tab to read the rendered posts.
+              No remote code is loaded or executed, ever.
+            </dd>
+
+            <dt>Access to x.com, twitter.com and reddit.com</dt>
+            <dd>
+              The sites whose feeds it plays, and the only sites it can read. Both render
+              their feeds in the browser and refuse to be embedded, so a real tab is the
+              only way to read them.
+            </dd>
+          </dl>
+
+          <h2>Children</h2>
+          <p>
+            Idiotbox is not directed at children and collects no data from anyone. It shows
+            whatever the feeds you follow contain, which is not moderated by this extension.
+          </p>
+
+          <h2>Changes</h2>
+          <p>
+            If this policy ever changes, the new version will be published on this page with
+            a new date, and the change will be visible in the project's public commit
+            history.
+          </p>
+
+          <h2>Contact</h2>
+          <p>
+            Questions or concerns:
+            <a href="https://github.com/pxai/idiotbox/issues">open an issue on GitHub</a>.
+            The source is public and unminified, so every claim on this page can be checked
+            against the code that makes it.
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <p>
+          Idiotbox is an independent project. It is not affiliated with, endorsed by or
+          connected to X or Reddit.
+        </p>
+        <p>
+          <a href="index.html">Home</a> ·
+          <a href="https://github.com/pxai/idiotbox">github.com/pxai/idiotbox</a>
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>
