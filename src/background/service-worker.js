@@ -18,6 +18,7 @@ import { randomDelay } from "../collectors/base-collector.js";
 import { planNextAction } from "../core/feeder.js";
 import { createFeedState } from "../core/feed-state.js";
 import { SETTINGS_KEY, resolveSettings } from "../core/settings.js";
+import { COLLECTOR_EPOCH, EPOCH_KEY, needsFlush } from "../core/epoch.js";
 import { chromeStorage } from "../storage.js";
 
 /** Don't hammer a site: at most one collection run per platform per window. */
@@ -67,7 +68,35 @@ chrome.runtime.onInstalled.addListener(async () => {
   // every later read goes through the same validation as a saved record.
   const stored = await chromeStorage.get(SETTINGS_KEY);
   if (!stored) await chromeStorage.set(SETTINGS_KEY, resolveSettings(null));
+  await flushStaleContent();
 });
+
+/**
+ * Throw away content gathered by a collector we have since fixed.
+ *
+ * Both the queue and the seen-ids list outlive a reload, so without this a
+ * collector bug outlives its fix: the broken cards stay queued, and their
+ * ids being "seen" stops the corrected collector from picking those posts
+ * up again. Guarded so it runs at most once per worker, and awaited by the
+ * message handler so nothing reads the queue before it has been cleaned.
+ */
+let flushed = null;
+function flushStaleContent() {
+  flushed ??= (async () => {
+    const stored = await chromeStorage.get(EPOCH_KEY);
+    if (!needsFlush(stored)) return false;
+
+    await queue.clear();
+    await dedup.clear();
+    await chromeStorage.set(EPOCH_KEY, COLLECTOR_EPOCH);
+    console.info(
+      `[idiotbox] collector epoch ${stored ?? "none"} -> ${COLLECTOR_EPOCH}: ` +
+        "cleared the queue so the fixed collectors can read those posts again",
+    );
+    return true;
+  })();
+  return flushed;
+}
 
 chrome.tabs.onRemoved.addListener(async (tabId) => {
   await feedState.forgetTabId(tabId);
@@ -140,6 +169,27 @@ async function collectFrom(platform, { urgent = false } = {}) {
         }
 
         const seen = await collector.extractVisibleItems();
+
+        /*
+         * A page full of posts that yields nothing is the shape of every
+         * collector bug this project has had, and it is silent: the queue
+         * simply stops growing while the channel replays what it already
+         * had. X's `placementTracking` stopped meaning "advert" and the ad
+         * filter quietly ate five of every six posts for weeks.
+         *
+         * So count the cards on the page and complain when none of them
+         * survive. The reason reaches the player's status line too.
+         */
+        if (!seen.length) {
+          const cards = await collector.countCards();
+          if (cards > 0) {
+            console.warn(
+              `[${platform}] ${cards} cards on the page, none usable — ` +
+                "the site's markup has probably changed",
+            );
+            return { items: [], reason: `${platform} markup changed` };
+          }
+        }
 
         // What is on screen is three or four posts — X renders about a
         // screenful and recycles the nodes behind it. A visit that stops there
@@ -613,8 +663,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return false;
 
     case "PLAYER_READY":
-      feedState
-        .markWatching(sender.tab?.id ?? null, true)
+      flushStaleContent()
+        .then(() => feedState.markWatching(sender.tab?.id ?? null, true))
         .then(() => sendResponse({ ok: true }));
       return true;
 
@@ -635,8 +685,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       // The tick is the heartbeat: it refreshes presence before planning, so
       // a worker that was killed and restarted knows within one tick that
       // somebody is still watching, instead of refusing to collect for good.
-      feedState
-        .markWatching(sender.tab?.id ?? null, message.visible !== false)
+      // The flush is also hung off the tick, because a worker restarted
+      // mid-session never sees another PLAYER_READY.
+      flushStaleContent()
+        .then(() =>
+          feedState.markWatching(
+            sender.tab?.id ?? null,
+            message.visible !== false,
+          ),
+        )
         .then(() => queue.remove(message.played ?? []))
         .then(() => runFeedTick(message.remaining, message.upcoming ?? []))
         .then(sendResponse);

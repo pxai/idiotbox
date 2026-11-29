@@ -94,6 +94,19 @@ export class BaseCollector {
     return this.#pollUntil(this.page.isListReady, timeoutMs, intervalMs);
   }
 
+  /**
+   * How many post-shaped things the page is showing, usable or not.
+   *
+   * Only asked when an extraction came back empty, to tell "the feed is
+   * quiet" apart from "we no longer understand this page". A collector
+   * that cannot count says zero, which reads as the former.
+   */
+  async countCards() {
+    if (typeof this.page.countCards !== 'function') return 0;
+    const count = await this.#inject(this.page.countCards);
+    return Number.isFinite(count) ? count : 0;
+  }
+
   /** Can it tell a thread — the author continuing — from a reply? */
   get supportsThread() {
     return typeof this.page.extractThread === 'function';
