@@ -491,6 +491,15 @@ in `let`s.
 - [x] The logo sits top left as a channel bug: always on, quiet, inside the
       safe area
 
+## Milestone 25 — A page for it ✅
+
+- [x] `docs/` holds a GitHub Pages landing page: what it is, what is on,
+      controls, install, and privacy in plain words
+- [x] Screenshots are real, rendered from the player rather than drawn
+- [x] No webfonts, no CDN, no analytics — a page about an extension that
+      makes no network requests should not make any either
+- [x] Needs one manual step: **Settings → Pages → Source: `master` / `/docs`**
+
 ## Backlog (not MVP)
 
 - [ ] Instagram collector (re-add `https://www.instagram.com/*` to `host_permissions` with it)
