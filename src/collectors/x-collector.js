@@ -122,6 +122,18 @@ function isReady() {
   return document.querySelectorAll('article[data-testid="tweet"]').length > 1;
 }
 
+/**
+ * Injected, on a timeline or search page: has the feed drawn anything?
+ *
+ * `load` fires on the shell, not the feed. Measured on a cold search page,
+ * the page reported complete with the account chrome rendered, logged in
+ * and ready — and zero posts, which did not appear for another 660ms. A
+ * collector that reads at that moment reads an empty page.
+ */
+function isListReady() {
+  return document.querySelectorAll('article[data-testid="tweet"]').length > 0;
+}
+
 /** Injected, on the trending page: every trend cell's text. */
 function extractTopics() {
   const cells = document.querySelectorAll('[data-testid="trend"]');
@@ -363,6 +375,7 @@ export class XCollector extends BaseCollector {
         extractThread,
         extractTopics,
         isReady,
+        isListReady,
       },
     });
   }

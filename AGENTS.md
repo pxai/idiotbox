@@ -313,6 +313,40 @@ Both failures are avoided in the same place: `src/core/feeder.js` decides *what*
 `node --test test/service-worker.test.js` boots the real worker against a fake `chrome`,
 which is the only place these show up. Simulate an hour before believing a pacing change.
 
+## `load` fires on the shell, not on the feed
+
+Both sites are client-rendered: the tab reports `complete`, the account
+chrome is up, `isLoggedIn` says yes — and there are no posts yet. Measured
+on a cold X search page, the first post appeared **660ms after load**.
+
+So **wait for the page to draw something before reading it**
+(`waitUntilListReady`, polling `page.isListReady`). Reading at load time
+reads an empty page, reports the platform as having nothing new, and then
+sits out the platform cooldown before trying again. The tests default the
+fake page to rendered, because a real one is; the tests about waiting
+override that.
+
+This matters more since collection stopped borrowing an already-open tab:
+every visit is now a cold page load.
+
+## The worker is awake only while you are watching
+
+Nobody should have to guess at this:
+
+- An MV3 service worker is event-driven and Chrome stops it after about
+  **30 seconds** idle. Ours stays up because the player pings it every ten.
+- The player does **not** ping while its tab is hidden, and presence
+  expires after 35 seconds, so collection stops within half a minute of
+  tabbing away and resumes when you come back. That is the "no player, no
+  scraping" rule, not a bug.
+- Chrome also throttles timers in background tabs to about once a minute,
+  so the ping would be unreliable there anyway.
+- Coming back to the tab beats the interval immediately, because after a
+  spell in the background there is nothing in hand.
+
+"Worker inactive" on `chrome://extensions` while the player is open and
+*visible* is a real symptom. Inactive while it is hidden is the design.
+
 ## A thread is the post, not a reply to it
 
 On X a thread is the author replying to themselves, and the post page lists

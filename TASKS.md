@@ -453,6 +453,20 @@ in `let`s.
       (10.6s, 8.8s, 9.5s, 7.6s), rails intact, and it leaves the card at the
       end
 
+## Milestone 22 — Reading a page that has not drawn yet ✅
+
+- [x] **Collection read the feed before it existed.** `load` fires on the
+      shell: measured on a cold X search page, the tab reported complete,
+      logged in, account chrome drawn — and zero posts, for another 660ms.
+      The visit came back empty and the platform then sat out its cooldown
+- [x] This got worse when collection stopped borrowing an already-open tab,
+      since every visit is now a cold load
+- [x] `waitUntilListReady` polls `page.isListReady` first; X wants an
+      article, Reddit a `shreddit-post`
+- [x] A feed that never renders says so instead of reporting nothing new
+- [x] Coming back to the tab ticks immediately rather than waiting out the
+      ten second interval with an empty queue
+
 ## Backlog (not MVP)
 
 - [ ] Instagram collector (re-add `https://www.instagram.com/*` to `host_permissions` with it)
