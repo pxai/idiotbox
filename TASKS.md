@@ -500,6 +500,23 @@ in `let`s.
       makes no network requests should not make any either
 - [x] Needs one manual step: **Settings → Pages → Source: `master` / `/docs`**
 
+## Milestone 26 — Ready for the Web Store ✅
+
+- [x] **Dropped `activeTab`**: declared in the manifest, called nowhere in the
+      source. Requesting a permission the code never uses invites rejection
+      under the narrowest-permissions rule
+- [x] `homepage_url` points at the project page
+- [x] A real [privacy policy](./docs/privacy.html) at a stable URL, which the
+      listing requires: what is read, what is stored on the device, what is
+      transmitted (nothing), and why each permission exists
+- [x] Store answers versioned in [CHROME-WEB-STORE.md](./CHROME-WEB-STORE.md)
+      so the next submission is a paste, not a rewrite
+- [x] Upload-ready 1280×800 screenshots, rendered from the player itself
+- [x] The two pages now share `docs/site.css`
+
+Still manual, because only the owner can: tick the three data-use
+certifications, and set **Settings → Pages → Source: `master` / `/docs`**.
+
 ## Backlog (not MVP)
 
 - [ ] Instagram collector (re-add `https://www.instagram.com/*` to `host_permissions` with it)
