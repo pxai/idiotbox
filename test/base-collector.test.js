@@ -123,3 +123,76 @@ test('a collector with no readiness check just waits once', async () => {
   delete collector.page.isReady;
   assert.equal(await collector.waitUntilReady(), true);
 });
+
+/* ---- a page nobody is looking at ---------------------------------------- */
+
+function recordingCollector({ drawsLazily, ready }) {
+  const calls = [];
+  let readyCalls = 0;
+  const page = {
+    isReady: () => ready[Math.min(readyCalls++, ready.length - 1)] ?? false,
+  };
+  globalThis.chrome = {
+    scripting: {
+      executeScript: async ({ func, world }) => {
+        calls.push({ name: func.name, world: world ?? 'ISOLATED' });
+        return [{ result: page[func.name] ? page[func.name]() : true }];
+      },
+    },
+  };
+  const collector = new FakeCollector({ platform: 'x', page, drawsLazily }).bindTo(1);
+  return { collector, calls };
+}
+
+test('a lazily drawn page is nudged while it is waited for', async () => {
+  // A hidden tab is sent no scroll or resize events, so waiting alone is
+  // waiting for something that never comes.
+  const { collector, calls } = recordingCollector({ drawsLazily: true, ready: [false, false, true] });
+  assert.equal(await collector.waitUntilReady(), true);
+  assert.equal(calls.filter((call) => call.name === 'pageNudge').length, 2);
+});
+
+test('a page that renders on its own is only polled', async () => {
+  const { collector, calls } = recordingCollector({ drawsLazily: false, ready: [false, true] });
+  assert.equal(await collector.waitUntilReady(), true);
+  assert.ok(calls.every((call) => call.name === 'isReady'));
+  assert.equal(await collector.wake(), false);
+  assert.equal(await collector.goTo('https://example.com/x'), 'not-needed');
+});
+
+test('waking and in-app navigation run in the page world', async () => {
+  // Patching what the site's own code gets for an animation frame only
+  // works in the site's own world; the isolated world has its own window.
+  const { collector, calls } = recordingCollector({ drawsLazily: true, ready: [true] });
+  await collector.goTo('https://x.com/a/status/1');
+  assert.deepEqual(
+    calls.map((call) => [call.name, call.world]),
+    [
+      ['pageWake', 'MAIN'],
+      ['pageNavigateInApp', 'MAIN'],
+    ],
+  );
+});
+
+test('settling stops once there is enough to read', async () => {
+  const counts = [2, 4, 7, 11, 14];
+  let at = 0;
+  const { collector, calls } = recordingCollector({ drawsLazily: true, ready: [true] });
+  // Named: the fake answers an injection by the function's name.
+  collector.page.countCards = function countCards() {
+    return counts[Math.min(at++, counts.length - 1)];
+  };
+  assert.equal(await collector.settle({ enough: 10 }), 11);
+  assert.equal(calls.filter((call) => call.name === 'pageNudge').length, 4);
+});
+
+test('settling stops when the page stops growing', async () => {
+  const counts = [3, 5, 5, 5, 5, 5];
+  let at = 0;
+  const { collector, calls } = recordingCollector({ drawsLazily: true, ready: [true] });
+  collector.page.countCards = function countCards() {
+    return counts[Math.min(at++, counts.length - 1)];
+  };
+  assert.equal(await collector.settle({ enough: 10 }), 5);
+  assert.equal(calls.filter((call) => call.name === 'pageNudge').length, 4);
+});

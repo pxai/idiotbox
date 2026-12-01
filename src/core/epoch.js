@@ -23,8 +23,11 @@
  *     empty media array even when it had a picture. Also the first epoch
  *     after the player stopped holding on to cards the worker had dropped,
  *     and those held cards are the ones with nothing on them.
+ * 4 — X replies can be read at all. Our tab is hidden and X does not draw a
+ *     post's replies for a hidden page, so every X card was tried three
+ *     times, found "no replies", and marked as done. Those marks are wrong.
  */
-export const COLLECTOR_EPOCH = 3;
+export const COLLECTOR_EPOCH = 4;
 
 export const EPOCH_KEY = 'collectorEpoch';
 

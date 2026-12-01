@@ -148,7 +148,11 @@ function extractVisibleItems() {
  * too early reads an empty thread.
  */
 function isReady() {
-  return document.querySelectorAll('article[data-testid="tweet"]').length > 1;
+  // Articles left over from the page we navigated away from are marked, and
+  // do not count: otherwise the timeline we just left answers "ready".
+  return (
+    document.querySelectorAll('article[data-testid="tweet"]:not([data-idiotbox-stale])').length > 1
+  );
 }
 
 /**
@@ -161,7 +165,7 @@ function isReady() {
  */
 /** Post-shaped things on the page, before any of our own filtering. */
 function countCards() {
-  return document.querySelectorAll('article[data-testid="tweet"]').length;
+  return document.querySelectorAll('article[data-testid="tweet"]:not([data-idiotbox-stale])').length;
 }
 
 function isListReady() {
@@ -199,7 +203,9 @@ function extractThread() {
     return lines.find((line) => line.startsWith('@')) || '';
   };
 
-  const articles = [...document.querySelectorAll('article[data-testid="tweet"]')];
+  const articles = [
+    ...document.querySelectorAll('article[data-testid="tweet"]:not([data-idiotbox-stale])'),
+  ];
   const author = articles.length ? handleOf(articles[0]) : '';
   if (!author) return [];
 
@@ -257,7 +263,9 @@ function extractReplies() {
     return lines.find((line) => line.startsWith('@')) || '';
   };
 
-  const articles = [...document.querySelectorAll('article[data-testid="tweet"]')];
+  const articles = [
+    ...document.querySelectorAll('article[data-testid="tweet"]:not([data-idiotbox-stale])'),
+  ];
   const author = articles.length ? handleOf(articles[0]) : '';
   const replies = [];
 
@@ -423,6 +431,9 @@ export class XCollector extends BaseCollector {
       platform: 'x',
       urlPatterns: X_URL_PATTERNS,
       openUrl: 'https://x.com/home',
+      // X draws a post's replies only for a page someone is looking at, and
+      // our tab is never looked at. See `pageWake` in the base collector.
+      drawsLazily: true,
       page: {
         isLoggedIn,
         extractVisibleItems,
