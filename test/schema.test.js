@@ -123,3 +123,9 @@ test('repliesFetchedAt defaults to null and round-trips', () => {
   assert.equal(makeItem(base).repliesFetchedAt, null);
   assert.equal(makeItem({ ...base, repliesFetchedAt: 42 }).repliesFetchedAt, 42);
 });
+
+test('makeItem normalizes post metrics and keeps unknown counts null', () => {
+  const item = makeItem({ ...base, metrics: { likes: 5, reposts: 'many' } });
+  assert.deepEqual(item.metrics, { likes: 5, reposts: null, replies: null });
+  assert.deepEqual(makeItem(base).metrics, { likes: null, reposts: null, replies: null });
+});

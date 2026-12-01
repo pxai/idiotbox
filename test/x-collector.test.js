@@ -274,3 +274,22 @@ test('the poster is the fallback when there is no photo at all', () => {
     { type: 'image', url: 'https://pbs.twimg.com/poster.jpg', aspectRatio: null },
   ]);
 });
+
+test('a post carries its own likes, reposts and replies from the action bar', () => {
+  const item = normalizeXPost({
+    permalink: 'https://x.com/a/status/42',
+    text: 'hello',
+    metricsLabel: '1,204 replies, 3.1K reposts, 45K likes, 2M views',
+  });
+  assert.deepEqual(item.metrics, { likes: 45000, reposts: 3100, replies: 1204 });
+});
+
+test('a count X left out is null, and likes fall back to the like button', () => {
+  const item = normalizeXPost({
+    permalink: 'https://x.com/a/status/43',
+    text: 'hello',
+    metricsLabel: '',
+    likeLabel: '7 Likes. Like',
+  });
+  assert.deepEqual(item.metrics, { likes: 7, reposts: null, replies: null });
+});

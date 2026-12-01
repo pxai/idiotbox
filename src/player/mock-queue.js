@@ -25,11 +25,12 @@ export const MOCK_QUEUE = [
     id: 'x_mock_1',
     platform: 'x',
     author: { name: 'Ada Lovelace', handle: '@ada', avatarUrl: AVATARS.ada },
+    metrics: { likes: 48200, reposts: 6100, replies: 1300 },
     text: 'The Analytical Engine does not occupy common ground with mere calculating machines. It holds a position wholly its own. The bounds of arithmetic were outstepped the moment the idea of applying cards had occurred, and the engine became the material expression of an abstract branch of mathematical science.',
     replies: [
       // Deliberately out of rank order: the player sorts them.
       { author: { name: 'Charles Babbage', handle: '@babbage' }, text: 'Put more plainly than I managed in forty years of trying.', metrics: { likes: 1240, reposts: 88, replies: 12 }, score: 1240 },
-      { author: { name: 'Grace Hopper', handle: '@grace' }, text: 'Still the clearest statement of what a computer is for.', metrics: { likes: 18400, reposts: 2100, replies: 140 }, score: 18400 },
+      { author: { name: 'Grace Hopper', handle: '@grace' }, text: 'Still the clearest statement of what a computer is for. I have read it at least once a year since I first found it, and every time a different sentence turns out to be the one that matters. This year it was the cards: the idea that the machine is general because its instructions are just more input, which is the whole of programming in one line, written a century before anyone needed it.', metrics: { likes: 18400, reposts: 2100, replies: 140 }, score: 18400 },
       { author: { name: 'Alan Turing', handle: '@alan' }, text: 'The question is whether the machine can originate anything at all.', metrics: { likes: 9600, reposts: 760, replies: 51 }, score: 9600 },
       { author: { name: 'Linus Pauling', handle: '@linus' }, text: 'Reading this a century late and it has not aged a day.', metrics: { likes: 203, reposts: 4, replies: 1 }, score: 203 },
       { author: { name: 'Katherine Johnson', handle: '@katherine' }, text: 'The engine is the expression; the mathematics is the thing.', metrics: { likes: 4300, reposts: 310, replies: 22 }, score: 4300 },
@@ -45,6 +46,7 @@ export const MOCK_QUEUE = [
     platform: 'reddit',
     author: { name: 'r/analog', handle: 'u/grace', avatarUrl: AVATARS.grace },
     title: 'Expired film, unexpected colours',
+    metrics: { likes: 2300, replies: 140 },
     text: 'Shot this on a roll that went out of date in 2019 and kept in a drawer since. The colours came out better than anything I have metered properly all year, which is either luck or a lesson.',
     replies: [
       { author: { name: 'u/devnull', handle: 'u/devnull' }, text: 'The shift in the shadows is doing all the work here.', metrics: { likes: 412, reposts: null, replies: 3 }, score: 412 },

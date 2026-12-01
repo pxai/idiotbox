@@ -72,6 +72,8 @@ function extractVisibleItems() {
         postType: post.getAttribute('post-type'),
         createdAt: post.getAttribute('created-timestamp'),
         thumbnail: image ? image.src : null,
+        score: post.getAttribute('score'),
+        commentCount: post.getAttribute('comment-count'),
       });
     } catch {
       // One malformed card must not kill the batch.
@@ -146,6 +148,12 @@ export function absoluteUrl(path) {
   return `https://www.reddit.com${path.startsWith('/') ? path : `/${path}`}`;
 }
 
+/** An attribute as an integer, or null when it is missing or not a number. */
+function toInt(value) {
+  const parsed = Number.parseInt(value, 10);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 /**
  * Raw scrape → MediaItem. Pure; returns null for anything not worth queueing.
  */
@@ -191,6 +199,12 @@ export function normalizeRedditPost(raw, now = Date.now()) {
     title,
     text: (raw.body ?? '').trim(),
     media,
+    // Net upvotes stand in for likes; Reddit has no reposts.
+    metrics: {
+      likes: toInt(raw.score),
+      reposts: null,
+      replies: toInt(raw.commentCount),
+    },
     publishedAt: raw.createdAt ?? null,
     originalUrl: permalink,
     collectedAt: now,
