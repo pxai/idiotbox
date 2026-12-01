@@ -39,10 +39,120 @@ export const randomDelay = ([min, max] = SCROLL_DELAY_RANGE_MS) =>
 /**
  * Injected. Scrolls to pull more posts out of an infinite feed.
  * Self-contained on purpose — see the note above.
+ *
+ * The `scroll` event is dispatched by hand because the tab we read is never
+ * on screen, and a hidden page is not sent one: the browser delivers scroll
+ * events while rendering, and it does not render a page nobody can see.
  */
 export function pageScrollAndWait() {
   window.scrollBy(0, window.innerHeight * 2);
+  window.dispatchEvent(new Event('scroll'));
   return new Promise((resolve) => setTimeout(() => resolve(document.title), 1200));
+}
+
+/*
+ * ---- Reading a page nobody is looking at -------------------------------
+ *
+ * The tab Idiotbox reads is pinned, muted and never shown — and a hidden
+ * tab does not render. Chrome runs no animation frames for it and delivers
+ * no scroll or resize events, so a page that draws its content lazily simply
+ * does not draw it.
+ *
+ * X is that page. Measured on a live post page, the same tab, hidden for
+ * twenty seconds: one article (the post itself) the whole time. Shown: eight
+ * within a second. The extension waits for more than one article before it
+ * reads replies, so on X it waited, gave up, and after three tries recorded
+ * the post as having no replies, for good. Reddit puts its comments in the
+ * page's HTML, which is why Reddit got comments and X never did.
+ *
+ * The three functions below are what makes the difference, measured in the
+ * same hidden tab: animation frames alone got it from one article to three;
+ * with scroll and resize nudges as well, fourteen.
+ *
+ * They only ever run in the extension's own tab. A tab the user opened is
+ * never touched, so their pages are never patched.
+ */
+
+/**
+ * Injected into the page's own world: run animation frames on a timer while
+ * the page is hidden, which is the only time the browser does not run them.
+ *
+ * It has to be the page's world, not the extension's isolated one — the
+ * point is to change what the site's own code gets when it asks for a frame.
+ */
+export function pageWake() {
+  if (window.__idiotboxAwake) return true;
+  window.__idiotboxAwake = true;
+
+  const realRequest = window.requestAnimationFrame.bind(window);
+  const realCancel = window.cancelAnimationFrame.bind(window);
+  const timers = new Map();
+  let nextId = 1e9;
+
+  window.requestAnimationFrame = (callback) => {
+    if (!document.hidden) return realRequest(callback);
+    nextId += 1;
+    const id = nextId;
+    timers.set(
+      id,
+      setTimeout(() => {
+        timers.delete(id);
+        callback(performance.now());
+      }, 16),
+    );
+    return id;
+  };
+
+  window.cancelAnimationFrame = (id) => {
+    if (timers.has(id)) {
+      clearTimeout(timers.get(id));
+      timers.delete(id);
+    } else {
+      realCancel(id);
+    }
+  };
+
+  return true;
+}
+
+/**
+ * Injected: the events a visible page would have been sent on its own.
+ * A small scroll, so the post at the top stays rendered while the replies
+ * under it are drawn.
+ */
+export function pageNudge() {
+  window.scrollBy(0, 250);
+  window.dispatchEvent(new Event('scroll'));
+  window.dispatchEvent(new Event('resize'));
+  return true;
+}
+
+/**
+ * Injected into the page's own world: go to `url` the way the site's own
+ * links do, without reloading.
+ *
+ * A reload throws away everything `pageWake` set up, and the site's first
+ * frames are queued before anything can be injected — so a fresh page load
+ * in a hidden tab is the one case the wake-up cannot reach. Navigating
+ * inside the app that is already running keeps it awake, and costs X one
+ * request instead of a page load.
+ *
+ * What was on screen before is marked, so "has the new page drawn yet" is
+ * not answered by the old page's leftovers.
+ *
+ * @returns {'already-there' | 'navigated' | 'other-site'}
+ */
+export function pageNavigateInApp(url) {
+  const target = new URL(url, location.href);
+  if (target.origin !== location.origin) return 'other-site';
+  if (target.pathname === location.pathname) return 'already-there';
+
+  for (const article of document.querySelectorAll('article')) {
+    article.setAttribute('data-idiotbox-stale', '');
+  }
+  history.pushState({}, '', target.pathname + target.search);
+  window.dispatchEvent(new PopStateEvent('popstate', { state: {} }));
+  return 'navigated';
 }
 
 export class BaseCollector {
@@ -53,7 +163,7 @@ export class BaseCollector {
    * @param {string} config.openUrl           where to open a background tab if none is open
    * @param {{isLoggedIn: Function, extractVisibleItems: Function}} config.page
    */
-  constructor({ platform, urlPatterns, openUrl, page }) {
+  constructor({ platform, urlPatterns, openUrl, page, drawsLazily = false }) {
     if (new.target === BaseCollector) {
       throw new TypeError('BaseCollector is abstract; extend it');
     }
@@ -61,6 +171,70 @@ export class BaseCollector {
     this.urlPatterns = urlPatterns;
     this.openUrl = openUrl;
     this.page = page;
+    /**
+     * Does this site draw its content only for a page someone is looking at?
+     * Then it has to be woken and nudged in our hidden tab — see `pageWake`.
+     */
+    this.drawsLazily = drawsLazily;
+  }
+
+  /**
+   * Let a hidden page draw. Safe to call repeatedly; a no-op for sites that
+   * render without being looked at.
+   */
+  async wake() {
+    if (!this.drawsLazily) return false;
+    try {
+      return Boolean(await this.#inject(pageWake, { world: 'MAIN' }));
+    } catch (error) {
+      console.warn(`[${this.platform}] could not wake the page:`, error.message);
+      return false;
+    }
+  }
+
+  /**
+   * Go to a post inside the app the tab is already running, if it is running
+   * this site — which keeps the page awake. Anything else is left to a normal
+   * page load, which the caller has already done.
+   *
+   * @returns {Promise<'already-there'|'navigated'|'other-site'|'not-needed'>}
+   */
+  async goTo(url) {
+    if (!this.drawsLazily) return 'not-needed';
+    await this.wake();
+    return this.#inject(pageNavigateInApp, { world: 'MAIN', args: [url] });
+  }
+
+  /**
+   * After the page says it is ready, keep nudging until it has drawn enough
+   * to read, or stops drawing more.
+   *
+   * "Ready" means the first reply is there. In a hidden tab the rest arrive
+   * about one per nudge — the browser clamps a hidden page's timers to once
+   * a second, and the frames we run for it ride on those timers. Measured on
+   * a live post, hidden throughout: 1, 3, 5, 7, 8 replies at two-second
+   * intervals. A fixed three nudges read one.
+   *
+   * @param {{enough?: number, maxPasses?: number}} [options]
+   * @returns {Promise<number>} cards on the page when it stopped
+   */
+  async settle({ enough = 10, maxPasses = 8 } = {}) {
+    if (!this.drawsLazily) return 0;
+
+    let last = -1;
+    let still = 0;
+    for (let pass = 0; pass < maxPasses; pass += 1) {
+      await this.#inject(pageNudge);
+      await this.pause(1000);
+
+      const cards = await this.countCards();
+      if (cards >= enough) return cards;
+      // Two passes with nothing new: that is all there is.
+      still = cards === last ? still + 1 : 0;
+      if (still >= 2) return cards;
+      last = cards;
+    }
+    return last;
   }
 
   /** Map one raw scraped object to a MediaItem, or null to drop it. */
@@ -215,13 +389,19 @@ export class BaseCollector {
     }
   }
 
-  /** Poll a cheap page predicate until it says yes, or time runs out. */
+  /**
+   * Poll a cheap page predicate until it says yes, or time runs out.
+   *
+   * For a site that only draws for a visible page, every miss is followed by
+   * a nudge: waiting alone is waiting for events a hidden tab is never sent.
+   */
   async #pollUntil(predicate, timeoutMs, intervalMs) {
     const deadline = Date.now() + timeoutMs;
 
     while (Date.now() < deadline) {
       try {
         if (await this.#inject(predicate)) return true;
+        if (this.drawsLazily) await this.#inject(pageNudge);
       } catch {
         // Tab still navigating; try again on the next turn.
       }
@@ -231,9 +411,20 @@ export class BaseCollector {
     return false;
   }
 
-  /** Run one of the self-contained page functions in a tab. */
-  async #inject(func) {
-    const [result] = await chrome.scripting.executeScript({ target: { tabId: this.tabId }, func });
+  /**
+   * Run one of the self-contained page functions in a tab.
+   *
+   * The extension's isolated world by default, which sees the same DOM as
+   * the page. `world: 'MAIN'` only where the point is to change what the
+   * site's own code sees.
+   */
+  async #inject(func, { args, world } = {}) {
+    const [result] = await chrome.scripting.executeScript({
+      target: { tabId: this.tabId },
+      func,
+      ...(args ? { args } : {}),
+      ...(world ? { world } : {}),
+    });
     return result?.result;
   }
 

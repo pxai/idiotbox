@@ -155,6 +155,8 @@ async function collectFrom(platform, { urgent = false } = {}) {
       { keepIfLoaded: true },
       async (tabId) => {
         collector.bindTo(tabId);
+        // Scrolling a feed nobody can see loads nothing unless it is awake.
+        await collector.wake();
 
         if (!(await collector.isLoggedIn())) {
           return { items: [], reason: `not logged in to ${platform}` };
@@ -295,9 +297,21 @@ let tabQueue = Promise.resolve();
  * Take the tab, put it on `url`, do the work, hand it back.
  *
  * @param {string} url
- * @param {{keepIfLoaded?: boolean}} options
+ * @param {{keepIfLoaded?: boolean, keepIfSameSite?: boolean}} options
+ *   keepIfLoaded: leave the tab alone if it is already on `url`.
+ *   keepIfSameSite: leave it alone if it is anywhere on the same site — the
+ *   caller will move it inside the app, which keeps a hidden page awake.
  * @param {(tabId: number) => Promise<any>} work
  */
+/** Same scheme, host and port. */
+function sameSite(a, b) {
+  try {
+    return new URL(a).origin === new URL(b).origin;
+  } catch {
+    return false;
+  }
+}
+
 function useTab(url, options, work) {
   const run = async () => work(await acquireTab(url, options));
   const next = tabQueue.then(run, run);
@@ -309,7 +323,10 @@ function useTab(url, options, work) {
   return next;
 }
 
-async function acquireTab(url, { keepIfLoaded = false } = {}) {
+async function acquireTab(
+  url,
+  { keepIfLoaded = false, keepIfSameSite = false } = {},
+) {
   const existing = await feedState.getOwnTab(WORK_TAB_KEY);
 
   if (existing) {
@@ -324,6 +341,7 @@ async function acquireTab(url, { keepIfLoaded = false } = {}) {
       ) {
         return existing;
       }
+      if (keepIfSameSite && sameSite(tab.url, url)) return existing;
       await chrome.tabs.update(existing, { url });
       await waitForLoad(existing);
       return existing;
@@ -382,7 +400,21 @@ async function collectRepliesFor(itemId) {
   await feedState.markRun(REPLY_RUN_KEY);
 
   try {
-    return await useTab(item.originalUrl, {}, async (tabId) => {
+    // A site that only draws for a visible page is moved inside the app it
+    // is already running rather than reloaded: a reload is the one thing the
+    // wake-up cannot reach. See `pageWake` in the base collector.
+    //
+    // If the tab is on another site — the last thing it did was Reddit —
+    // it loads this site's home and goes to the post from there. Same one
+    // page load as opening the post directly, but it ends on the path that
+    // was measured to work in a hidden tab.
+    const lazy = collector.drawsLazily;
+    const landing = lazy ? collector.openUrl : item.originalUrl;
+
+    return await useTab(landing, { keepIfSameSite: lazy }, async (tabId) => {
+      collector.bindTo(tabId);
+      await collector.goTo(item.originalUrl);
+
       // Let the thread render before reading it.
       await new Promise((resolve) => setTimeout(resolve, randomDelay()));
 
@@ -391,12 +423,12 @@ async function collectRepliesFor(itemId) {
         return { attached: 0, reason: "player not watching", retry: true };
       }
 
-      collector.bindTo(tabId);
-
       // Wait for the thread, rather than guessing at a delay. Reading an empty
       // page and recording "no replies" is how a post ends up permanently
       // without them.
       const ready = await collector.waitUntilReady();
+      // Ready means the first reply is there. Give the rest a moment.
+      if (ready) await collector.settle();
       const replies = ready ? await collector.extractReplies(MAX_REPLIES) : [];
       // The thread is on this page too, and a second visit for it would be a
       // page load we did not need.

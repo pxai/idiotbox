@@ -39,6 +39,10 @@ function fakeChrome({ storage = new Map(), page = {} } = {}) {
   let nextTabId = 100;
   const created = [];
   const scripted = [];
+  /** Every injection: which page function, in which world, with what. */
+  const calls = [];
+  /** Every page load the worker asked a tab for. */
+  const loads = [];
 
   const chrome = {
     runtime: {
@@ -67,6 +71,7 @@ function fakeChrome({ storage = new Map(), page = {} } = {}) {
         return tab;
       },
       update: async (id, props) => {
+        if (props.url) loads.push({ id, url: props.url });
         const tab = Object.assign(tabs.get(id) ?? {}, props);
         setTimeout(() => {
           for (const fn of [...listeners.updated]) fn(id, { status: 'complete' }, tab);
@@ -88,15 +93,16 @@ function fakeChrome({ storage = new Map(), page = {} } = {}) {
       // Injected functions are identified by name, and answered with canned
       // page data: what matters here is the worker's own behaviour. A
       // function stands in for a page that changes as you scroll.
-      executeScript: async ({ target, func }) => {
+      executeScript: async ({ target, func, world, args }) => {
         if (target?.tabId !== undefined) scripted.push(target.tabId);
+        calls.push({ name: func.name, world: world ?? 'ISOLATED', args: args ?? [] });
         const answer = page[func.name];
         return [{ result: typeof answer === 'function' ? answer() : (answer ?? null) }];
       },
     },
   };
 
-  return { chrome, listeners, storage, created, tabs, scripted };
+  return { chrome, listeners, storage, created, tabs, scripted, calls, loads };
 }
 
 /** One post, as the X page scraper would hand it over. */
@@ -633,4 +639,86 @@ test('content from the current collector is left alone', async () => {
   await send({ type: 'PLAYER_READY' });
 
   assert.equal((world.storage.get('queue') ?? []).length, 1);
+});
+
+/* ---- reading a page nobody is looking at -------------------------------- */
+
+/** X posts with real addresses, so "same site" can be told from "elsewhere". */
+const xPage = {
+  ...pageWithPosts,
+  extractVisibleItems: [1, 2, 3].map((n) => ({
+    ...rawPost(String(n)),
+    permalink: `https://x.com/user/status/${n}`,
+  })),
+  extractReplies: [{ text: 'a reply', handle: '@a', name: 'A', metricsLabel: '3 likes' }],
+};
+
+test('X replies are fetched inside the running app, not by reloading the tab', async () => {
+  // Measured on a live post page in a hidden tab: one article for twenty
+  // seconds, eight within a second of being shown. A reload is the one case
+  // the wake-up cannot reach, so the tab — already on x.com from collecting
+  // the timeline — is moved inside the app instead.
+  const world = fakeChrome({ page: xPage });
+  const send = await boot(world, 30);
+  await send({ type: 'PLAYER_READY' });
+  await send({ type: 'REQUEST_MORE_CONTENT', remaining: 0 });
+
+  const [first] = world.storage.get('queue') ?? [];
+  assert.ok(first, 'nothing was queued to ask about');
+  const loadsBefore = world.loads.length;
+  world.calls.length = 0;
+
+  const result = await send({ type: 'REQUEST_REPLIES', id: first.id });
+  assert.equal(result.attached, 1, JSON.stringify(result));
+
+  // The tab may need to come back from Reddit, but never by loading the
+  // post itself: that is the page load a hidden tab never draws.
+  const loaded = world.loads.slice(loadsBefore).map((load) => load.url);
+  assert.ok(!loaded.includes(first.originalUrl), `loaded the post: ${loaded}`);
+  assert.ok(loaded.every((url) => url.startsWith('https://x.com/home')), String(loaded));
+  const navigation = world.calls.find((call) => call.name === 'pageNavigateInApp');
+  assert.ok(navigation, 'never navigated inside the app');
+  assert.equal(navigation.world, 'MAIN');
+  assert.deepEqual(navigation.args, [first.originalUrl]);
+
+  const wake = world.calls.find((call) => call.name === 'pageWake');
+  assert.equal(wake?.world, 'MAIN', 'the page was not woken in its own world');
+});
+
+test('the X timeline is woken before it is scrolled', async () => {
+  const world = fakeChrome({ page: xPage });
+  const send = await boot(world, 31);
+  await send({ type: 'PLAYER_READY' });
+  await send({ type: 'REQUEST_MORE_CONTENT', remaining: 0 });
+
+  const names = world.calls.map((call) => call.name);
+  const woke = names.indexOf('pageWake');
+  assert.ok(woke >= 0, 'never woken');
+  assert.ok(woke < names.indexOf('pageScrollAndWait'), 'scrolled before waking');
+});
+
+test('Reddit is left alone: it renders without being looked at', async () => {
+  const { RedditCollector } = await import('../src/collectors/reddit-collector.js');
+  const { XCollector } = await import('../src/collectors/x-collector.js');
+  assert.equal(new RedditCollector().drawsLazily, false);
+  assert.equal(new XCollector().drawsLazily, true);
+});
+
+test('an X tab already on x.com is not reloaded at all for replies', async () => {
+  const world = fakeChrome({ page: xPage });
+  // X only: the tab stays on x.com between the timeline and the replies.
+  world.storage.set('settings', { sources: { x: true, reddit: false } });
+  const send = await boot(world, 32);
+  await send({ type: 'PLAYER_READY' });
+  await send({ type: 'REQUEST_MORE_CONTENT', remaining: 0 });
+
+  const [first] = world.storage.get('queue') ?? [];
+  assert.ok(first, 'nothing was queued to ask about');
+  const loadsBefore = world.loads.length;
+  const createdBefore = world.created.length;
+
+  await send({ type: 'REQUEST_REPLIES', id: first.id });
+
+  assert.equal(world.loads.length, loadsBefore, 'the tab was reloaded');
+  assert.equal(world.created.length, createdBefore, 'a new tab was opened');
 });
