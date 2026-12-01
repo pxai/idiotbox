@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Idiotbox",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Turns your logged-in social feeds into a lean-back, fullscreen TV channel. Runs entirely in your browser.",
   "homepage_url": "https://pxai.github.io/idiotbox/",
   "permissions": [
