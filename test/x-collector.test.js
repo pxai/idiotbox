@@ -232,3 +232,45 @@ test('an image found on a preview card is media like any other', () => {
   assert.equal(item.media.length, 1);
   assert.equal(item.media[0].type, 'image');
 });
+
+test('a post with a picture keeps it even when there is a video on the card', () => {
+  // Measured on a live timeline: an article can hold a <video> whose src is
+  // a blob and whose poster has not arrived yet. The old branch asked "is
+  // there a video here" first, and that post fell out of every branch with
+  // an empty media array — picture and all.
+  const item = normalizeXPost({
+    permalink: 'https://x.com/a/status/9',
+    text: 'words and a picture',
+    videoUrl: 'blob:https://x.com/abc',
+    videoPoster: '',
+    imageUrl: 'https://pbs.twimg.com/media/abc.jpg',
+  });
+
+  assert.deepEqual(item.media, [
+    { type: 'image', url: 'https://pbs.twimg.com/media/abc.jpg', aspectRatio: null },
+  ]);
+});
+
+test('a playable video still wins over the still', () => {
+  const item = normalizeXPost({
+    permalink: 'https://x.com/a/status/9',
+    text: 'clip',
+    videoUrl: 'https://video.twimg.com/x.mp4',
+    videoPoster: 'https://pbs.twimg.com/poster.jpg',
+    imageUrl: 'https://pbs.twimg.com/poster.jpg',
+  });
+  assert.equal(item.media[0].type, 'video');
+});
+
+test('the poster is the fallback when there is no photo at all', () => {
+  const item = normalizeXPost({
+    permalink: 'https://x.com/a/status/9',
+    text: 'clip',
+    videoUrl: 'blob:https://x.com/abc',
+    videoPoster: 'https://pbs.twimg.com/poster.jpg',
+    imageUrl: null,
+  });
+  assert.deepEqual(item.media, [
+    { type: 'image', url: 'https://pbs.twimg.com/poster.jpg', aspectRatio: null },
+  ]);
+});

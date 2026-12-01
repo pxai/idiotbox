@@ -19,8 +19,12 @@
  * 2 — X's `placementTracking` is no longer an ad marker. Filtering on it
  *     dropped most of the timeline and most replies, so queues built before
  *     this are mostly missing pictures and comments.
+ * 3 — a post whose video had a blob url and no poster yet came back with an
+ *     empty media array even when it had a picture. Also the first epoch
+ *     after the player stopped holding on to cards the worker had dropped,
+ *     and those held cards are the ones with nothing on them.
  */
-export const COLLECTOR_EPOCH = 2;
+export const COLLECTOR_EPOCH = 3;
 
 export const EPOCH_KEY = 'collectorEpoch';
 
