@@ -202,3 +202,19 @@ test('a subreddit name that is not one has no url', () => {
 test('every default subreddit resolves to a url', () => {
   for (const name of DEFAULT_SUBREDDITS) assert.ok(subredditUrl(name), name);
 });
+
+test('a post carries its score as likes and its comment count as replies', () => {
+  const item = normalizeRedditPost({
+    id: 't3_m',
+    permalink: '/r/a/comments/m/x/',
+    title: 'A headline',
+    score: '4821',
+    commentCount: '312',
+  });
+  assert.deepEqual(item.metrics, { likes: 4821, reposts: null, replies: 312 });
+});
+
+test('a post with no counts on the page has null metrics, not zeros', () => {
+  const item = normalizeRedditPost({ id: 't3_n', permalink: '/r/a/comments/n/x/', title: 'T' });
+  assert.deepEqual(item.metrics, { likes: null, reposts: null, replies: null });
+});

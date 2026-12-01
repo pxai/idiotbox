@@ -12,7 +12,7 @@ export const MEDIA_TYPES = ['image', 'video', 'gif', 'none'];
  * @typedef {{likes: number|null, reposts: number|null, replies: number|null}} Metrics
  * @typedef {{author: Author, text: string, metrics: Metrics, score: number|null}} Reply
  * @typedef {{id: string, platform: string, author: Author, title: string|null,
- *            text: string, media: Media[], replies: Reply[],
+ *            text: string, media: Media[], replies: Reply[], metrics: Metrics,
  *            publishedAt: string|null, originalUrl: string,
  *            collectedAt: number}} MediaItem
  *
@@ -20,6 +20,20 @@ export const MEDIA_TYPES = ['image', 'video', 'gif', 'none'];
  * It is rendered as a heading; `text` is the body, which the player justifies.
  * A title alone is enough content — plenty of Reddit posts are just a title.
  */
+
+/**
+ * Counts as the platform showed them. Null means "not shown", which is not
+ * zero: Reddit has no reposts, and a count the page did not render is not
+ * a post nobody liked.
+ */
+export function makeMetrics(metrics) {
+  const count = (value) => (Number.isFinite(value) ? value : null);
+  return {
+    likes: count(metrics?.likes),
+    reposts: count(metrics?.reposts),
+    replies: count(metrics?.replies),
+  };
+}
 
 /** Build a MediaItem, filling in defaults. Does not validate. */
 export function makeItem({
@@ -30,6 +44,7 @@ export function makeItem({
   text = '',
   media = [],
   replies = [],
+  metrics = {},
   thread = [],
   repliesFetchedAt = null,
   publishedAt = null,
@@ -46,6 +61,8 @@ export function makeItem({
     },
     title,
     text,
+    // The post's own likes, reposts and replies, shown under it.
+    metrics: makeMetrics(metrics),
     // The author continuing their own post: pages of this card, not replies
     // to it. Normalized here so a thread from any collector looks the same.
     thread: (Array.isArray(thread) ? thread : []).map((part) => ({
@@ -64,11 +81,7 @@ export function makeItem({
         avatarUrl: reply.author?.avatarUrl ?? null,
       },
       text: reply.text ?? '',
-      metrics: {
-        likes: reply.metrics?.likes ?? null,
-        reposts: reply.metrics?.reposts ?? null,
-        replies: reply.metrics?.replies ?? null,
-      },
+      metrics: makeMetrics(reply.metrics),
       // How valued this reply is, for ranking. Null means the platform did
       // not say, which sorts last rather than as zero.
       score: Number.isFinite(reply.score) ? reply.score : null,

@@ -204,7 +204,7 @@ body.show-hud { cursor: default; }
    stretched across a column looks broken. */
 .post-title {
   margin: 0;
-  font-size: calc(var(--text-size) * 1.05);
+  font-size: calc(var(--text-size) * 1.05 * var(--fit, 1));
   font-weight: 650;
   line-height: 1.2;
   text-align: left;
@@ -212,15 +212,13 @@ body.show-hud { cursor: default; }
 }
 
 .post-text {
-  font-size: var(--text-size);
+  /* Never clamped: a long post is set smaller until it fits (`fitCard`
+     in player.js), so every word of it is on screen. */
+  font-size: calc(var(--text-size) * var(--fit, 1));
   line-height: 1.4;
   font-weight: 450;
   margin: 0;
-  /* Long posts clamp instead of overflowing the stage. */
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 9;
-  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 /* Justified body, with hyphenation so the rivers stay narrow. */
@@ -230,8 +228,6 @@ body.show-hud { cursor: default; }
   hyphens: auto;
 }
 
-/* A card with media gives the text less room, so it clamps sooner. */
-.layer:not(.is-text) .post-text { -webkit-line-clamp: 5; }
 
 /* ---- reply rails ------------------------------------------------------ */
 
@@ -244,6 +240,12 @@ body.show-hud { cursor: default; }
   min-width: 0;
   padding: clamp(1.5rem, 4vh, 3.5rem) clamp(1rem, 1.8vw, 2rem) clamp(3.5rem, 7vh, 5rem);
   overflow: hidden;
+}
+
+/* Uncut replies can fill a rail to the top, where the left one would run
+   under the logo. Clear it: the logo's top offset, its height, a gap. */
+.rail-left {
+  padding-top: calc(clamp(1.2rem, 3vh, 2.4rem) + clamp(26px, 2.1vw, 40px) + 0.8rem);
 }
 
 /*
@@ -265,7 +267,7 @@ body.show-hud { cursor: default; }
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.045);
   /* The conversation is secondary: readable, never competing with the post. */
-  font-size: calc(var(--text-size) * 0.5);
+  font-size: calc(var(--text-size) * 0.5 * var(--fit, 1));
   line-height: 1.35;
   color: #d4d4d4;
 }
@@ -300,10 +302,9 @@ body.show-hud { cursor: default; }
 
 .reply-text {
   margin: 0;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 6;
-  overflow: hidden;
+  /* Never clamped. A rail that does not fit is set smaller, and if that is
+     not enough its lowest-ranked reply leaves whole — see `fitRail`. */
+  overflow-wrap: anywhere;
 }
 
 .meta {
@@ -328,6 +329,29 @@ body.show-hud { cursor: default; }
 .badge[data-platform="x"] { background: #e7e9ea; color: #0a0a0a; }
 .badge[data-platform="reddit"] { background: #ff4500; color: #fff; }
 .badge[data-platform="instagram"] { background: #d62976; color: #fff; }
+
+/* The post's own counts, after the time. */
+.post-metrics {
+  display: inline-flex;
+  gap: 1.1em;
+  font-variant-numeric: tabular-nums;
+}
+
+.metric {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+}
+
+.metric svg {
+  width: 1.1em;
+  height: 1.1em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 
 /* ---- empty state ------------------------------------------------------ */
 

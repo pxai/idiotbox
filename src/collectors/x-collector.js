@@ -121,6 +121,11 @@ function extractVisibleItems() {
       const videoEl = article.querySelector('video');
       const textEl = article.querySelector('[data-testid="tweetText"]');
 
+      // Same source as a reply's counts: the action bar's aria-label, e.g.
+      // "12 replies, 3 reposts, 45 likes, 7890 views".
+      const group = article.querySelector('[role="group"][aria-label]');
+      const likeButton = article.querySelector('[data-testid="like"], [data-testid="unlike"]');
+
       posts.push({
         permalink: link ? link.href : null,
         text: textEl ? textEl.innerText : '',
@@ -131,6 +136,8 @@ function extractVisibleItems() {
         imageUrl: photoEl ? photoEl.src : null,
         videoUrl: videoEl ? videoEl.currentSrc || videoEl.src : null,
         videoPoster: videoEl ? videoEl.poster : null,
+        metricsLabel: group ? group.getAttribute('aria-label') : '',
+        likeLabel: likeButton ? likeButton.getAttribute('aria-label') || '' : '',
       });
     } catch {
       // One malformed card must not kill the batch.
@@ -346,19 +353,27 @@ export function normalizeXThread(raw) {
     .filter((part) => part.text || part.media.length);
 }
 
+/**
+ * Likes, reposts and replies out of the action bar's labels. Pure.
+ *
+ * The group label carries all three; the like button's own label is the
+ * fallback, because X leaves zero counts out of the group label.
+ */
+export function metricsFromLabels(metricsLabel, likeLabel) {
+  const label = metricsLabel ?? '';
+  return {
+    likes: countFromLabel(label, 'likes?') ?? countFromLabel(likeLabel, 'likes?'),
+    reposts: countFromLabel(label, 'reposts?'),
+    replies: countFromLabel(label, 'repl(?:y|ies)'),
+  };
+}
+
 /** Raw scraped reply → the shape the player's rails render. Pure. */
 export function normalizeXReply(raw) {
   const text = (raw?.text ?? '').trim();
   if (!text) return null;
 
-  const label = raw.metricsLabel ?? '';
-  const likes = countFromLabel(label, 'likes?') ?? countFromLabel(raw.likeLabel, 'likes?');
-
-  const metrics = {
-    likes,
-    reposts: countFromLabel(label, 'reposts?'),
-    replies: countFromLabel(label, 'repl(?:y|ies)'),
-  };
+  const metrics = metricsFromLabels(raw.metricsLabel, raw.likeLabel);
 
   return {
     author: {
@@ -419,6 +434,7 @@ export function normalizeXPost(raw, now = Date.now()) {
     },
     text,
     media,
+    metrics: metricsFromLabels(raw.metricsLabel, raw.likeLabel),
     publishedAt: raw.publishedAt ?? null,
     originalUrl: raw.permalink,
     collectedAt: now,

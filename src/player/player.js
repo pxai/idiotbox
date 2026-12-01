@@ -155,8 +155,10 @@ function formatWhen(publishedAt) {
  */
 const METRIC_GLYPH = { x: "\u2665", reddit: "\u25B2" };
 
-function buildReply(reply, platform) {
+function buildReply(reply, platform, rank) {
   const node = el("div", "reply");
+  // Which one leaves first when the rail is too full to show every word.
+  node.dataset.rank = String(rank);
 
   const head = el("div", "reply-head");
   const who = reply.author?.handle || reply.author?.name;
@@ -175,10 +177,10 @@ function buildReply(reply, platform) {
 }
 
 /** Fill a rail, keeping empty ring slots as gaps so the rest stay in place. */
-function fillRail(rail, slots, around, platform) {
+function fillRail(rail, slots, around, platform, ranks) {
   for (const slot of slots) {
     if (slot) {
-      rail.append(buildReply(slot, platform));
+      rail.append(buildReply(slot, platform, ranks.get(slot) ?? 0));
     } else if (around) {
       rail.append(el("div", "reply-gap"));
     }
@@ -218,6 +220,51 @@ function buildAvatar(author) {
   return avatar;
 }
 
+/** Line icons, drawn rather than emoji so they take the text colour. */
+const ICON_PATHS = {
+  like: ["M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"],
+  upvote: ["M12 19V5", "M5 12l7-7 7 7"],
+  repost: ["M17 1l4 4-4 4", "M3 11V9a4 4 0 0 1 4-4h14", "M7 23l-4-4 4-4", "M21 13v2a4 4 0 0 1-4 4H3"],
+  reply: ["M21 11.5a8.4 8.4 0 0 1-9 8.4 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.2A8.4 8.4 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5z"],
+};
+
+function icon(name) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  for (const d of ICON_PATHS[name]) {
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+/**
+ * The post's likes, reposts and replies. A count the platform did not show
+ * is left out rather than shown as zero; Reddit has no reposts, and its
+ * "likes" are net upvotes, so they get an arrow, not a heart.
+ */
+function buildPostMetrics(item) {
+  const metrics = item.metrics ?? {};
+  const entries = [
+    [item.platform === "reddit" ? "upvote" : "like", metrics.likes, "likes"],
+    ["repost", metrics.reposts, "reposts"],
+    ["reply", metrics.replies, "replies"],
+  ].filter(([, value]) => Number.isFinite(value));
+  if (!entries.length) return null;
+
+  const row = el("span", "post-metrics");
+  for (const [name, value, label] of entries) {
+    const metric = el("span", "metric");
+    metric.setAttribute("aria-label", `${value} ${label}`);
+    metric.append(icon(name), el("span", null, formatCount(value)));
+    row.append(metric);
+  }
+  return row;
+}
+
 /** The person and their handle, as one block. */
 function buildAuthor(item) {
   const author = el("div", "author");
@@ -240,6 +287,7 @@ function buildRails(item) {
   // Most valued first, then placed: rank 1 and 2 land level with the post.
   const ranked = rankReplies(usableReplies(item));
   const { left, right, around } = arrangeReplies(ranked, state.layout);
+  const ranks = new Map(ranked.map((reply, index) => [reply, index]));
 
   const leftRail = el("aside", `rail rail-left${around ? " is-around" : ""}`);
   const rightRail = el("aside", `rail rail-right${around ? " is-around" : ""}`);
@@ -249,8 +297,8 @@ function buildRails(item) {
     rightRail,
     // A rail with nothing in it collapses, so a card without replies is not
     // squeezed into the middle third of the screen for no reason.
-    showLeft: fillRail(leftRail, left, around, item.platform) > 0,
-    showRight: fillRail(rightRail, right, around, item.platform) > 0,
+    showLeft: fillRail(leftRail, left, around, item.platform, ranks) > 0,
+    showRight: fillRail(rightRail, right, around, item.platform, ranks) > 0,
   };
 }
 
@@ -271,6 +319,81 @@ function refreshRails(item) {
   layer.querySelector(".rail-right").replaceWith(rightRail);
   layer.classList.toggle("has-left", showLeft);
   layer.classList.toggle("has-right", showRight);
+  fitCard(layer);
+}
+
+/* ---- fitting every word on screen ------------------------------------ */
+
+/** Smallest the type is allowed to go, as a fraction of its normal size. */
+const MIN_FIT = 0.6;
+const FIT_STEP = 0.05;
+
+const overflows = (node) => node.scrollHeight > node.clientHeight + 1;
+
+/**
+ * Set `--fit` on `node` as large as it can be, at most 1, while `tooBig`
+ * says false. Returns whether it fits at all.
+ */
+function shrinkToFit(node, tooBig) {
+  let fit = 1;
+  node.style.setProperty("--fit", "1");
+  while (tooBig() && fit - FIT_STEP >= MIN_FIT - 1e-9) {
+    fit -= FIT_STEP;
+    node.style.setProperty("--fit", fit.toFixed(2));
+  }
+  return !tooBig();
+}
+
+/**
+ * Show every word of the replies on a rail.
+ *
+ * Replies used to be cut at six lines, which on X is most of a long reply.
+ * Now the rail's type gets smaller until all of them fit; past the smallest
+ * size worth reading from a sofa, the lowest-ranked reply leaves the rail
+ * whole and the rest get another go. A reply is shown in full or not at all.
+ */
+function fitRail(rail) {
+  while (!shrinkToFit(rail, () => overflows(rail))) {
+    const replies = [...rail.querySelectorAll(".reply")];
+    if (replies.length <= 1) break;
+    const last = replies.reduce((a, b) =>
+      Number(b.dataset.rank) > Number(a.dataset.rank) ? b : a,
+    );
+    // In the ring an empty slot keeps the others where they are.
+    if (rail.classList.contains("is-around")) {
+      last.replaceWith(el("div", "reply-gap"));
+    } else {
+      last.remove();
+    }
+  }
+}
+
+/**
+ * Show every word of the post.
+ *
+ * The body is no longer clamped. The media gives way first — its row is the
+ * flexible one — but never below a third of the card, and after that the
+ * words get smaller.
+ */
+function fitCard(layer) {
+  if (!layer) return;
+
+  // The post first: while it overflows it stretches the row the rails sit
+  // in, and a rail fitted to that taller row overflows once the post fits.
+  const content = layer.querySelector(".content");
+  const body = layer.querySelector(".content-body");
+  if (content && body) {
+    const media = content.querySelector(".media");
+    shrinkToFit(
+      body,
+      () =>
+        overflows(content) ||
+        overflows(body) ||
+        (media ? media.clientHeight < content.clientHeight / 3 : false),
+    );
+  }
+
+  for (const rail of layer.querySelectorAll(".rail")) fitRail(rail);
 }
 
 function buildCard(item) {
@@ -338,6 +461,8 @@ function buildCard(item) {
   meta.append(badge);
   const when = formatWhen(item.publishedAt);
   if (when) meta.append(el("span", null, when));
+  const metrics = buildPostMetrics(item);
+  if (metrics) meta.append(metrics);
   content.append(meta);
 
   fragment.append(content);
@@ -383,6 +508,7 @@ function show(index, part = 0) {
   incoming.classList.toggle("is-text", isTextOnly);
   incoming.classList.toggle("has-left", showLeft);
   incoming.classList.toggle("has-right", showRight);
+  fitCard(incoming);
 
   incoming.classList.add("is-active");
   outgoing.classList.remove("is-active");
@@ -963,6 +1089,17 @@ function applySettings(settings) {
 async function main() {
   mutedFlag.hidden = !state.muted;
   reportPresence();
+
+  // What fits depends on the window. Rebuilding the rails brings back any
+  // reply a smaller window had no room for; refreshRails refits the card.
+  let resizeTimer = 0;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      const item = queue[state.index];
+      if (item) refreshRails(item);
+    }, 150);
+  });
   await loadSettings();
 
   const stored = IN_EXTENSION ? await queueManager.all() : [];
