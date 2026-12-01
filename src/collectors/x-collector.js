@@ -381,17 +381,21 @@ export function normalizeXPost(raw, now = Date.now()) {
   if (!statusId) return null;
 
   const media = [];
-  if (raw.videoUrl || raw.videoPoster) {
-    // X serves timeline video as MediaSource blobs, which are useless outside
-    // that page. Fall back to the poster so the card still shows something.
-    const playable = raw.videoUrl && !raw.videoUrl.startsWith('blob:');
-    if (playable) {
-      media.push({ type: 'video', url: raw.videoUrl, aspectRatio: null });
-    } else if (raw.videoPoster) {
-      media.push({ type: 'image', url: raw.videoPoster, aspectRatio: null });
-    }
+  // X serves timeline video as MediaSource blobs, which are useless outside
+  // the page that made them. Anything else we found — the photo, or the
+  // video's own poster frame — is a still we can show.
+  //
+  // This used to branch on "is there a video here" first, and a post whose
+  // video had a blob url and no poster yet fell out of every branch with an
+  // empty media array, picture and all. A post is never left with nothing
+  // to show while there is a url in hand.
+  const playableVideo = raw.videoUrl && !raw.videoUrl.startsWith('blob:');
+  if (playableVideo) {
+    media.push({ type: 'video', url: raw.videoUrl, aspectRatio: null });
   } else if (raw.imageUrl) {
     media.push({ type: 'image', url: raw.imageUrl, aspectRatio: null });
+  } else if (raw.videoPoster) {
+    media.push({ type: 'image', url: raw.videoPoster, aspectRatio: null });
   }
 
   const text = (raw.text ?? '').trim();

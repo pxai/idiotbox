@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { READY_POLL, SCROLL_DELAY_RANGE_MS } from '../src/collectors/base-collector.js';
+import { COLLECTOR_EPOCH } from '../src/core/epoch.js';
 
 // Waiting is the point of both of these against a real site, and the only
 // slow thing in the suite. Turned down to nothing here.
@@ -617,7 +618,7 @@ test('content from a collector we have since fixed is thrown away', async () => 
 
   assert.deepEqual(world.storage.get('queue'), []);
   assert.deepEqual(world.storage.get('seenIds'), []);
-  assert.equal(world.storage.get('collectorEpoch'), 2);
+  assert.equal(world.storage.get('collectorEpoch'), COLLECTOR_EPOCH);
 });
 
 test('content from the current collector is left alone', async () => {
@@ -625,7 +626,7 @@ test('content from the current collector is left alone', async () => {
   storage.set('queue', [
     { id: 'x_new1', platform: 'x', text: 'still good', media: [] },
   ]);
-  storage.set('collectorEpoch', 2);
+  storage.set('collectorEpoch', COLLECTOR_EPOCH);
 
   const world = fakeChrome({ storage, page: pageWithPosts });
   const send = await boot(world, 29);

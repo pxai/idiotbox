@@ -22,3 +22,11 @@ test('junk in storage is treated as untrusted', () => {
   assert.equal(needsFlush('2'), true);
   assert.equal(needsFlush({}), true);
 });
+
+test('the epoch moves forward when a collector changes what it produces', () => {
+  // A reminder in test form: the number is the contract with stored content.
+  // Changing a collector without changing this leaves the old cards playing.
+  assert.ok(COLLECTOR_EPOCH >= 3);
+  assert.equal(needsFlush(2), true);
+  assert.equal(needsFlush(COLLECTOR_EPOCH), false);
+});

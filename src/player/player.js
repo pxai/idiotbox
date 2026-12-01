@@ -30,7 +30,11 @@ import {
   rankReplies,
 } from "../core/replies.js";
 import { threadParts } from "../core/thread.js";
-import { createQueueManager, QUEUE_KEY } from "../core/queue-manager.js";
+import {
+  createQueueManager,
+  QUEUE_KEY,
+  reconcileQueue,
+} from "../core/queue-manager.js";
 import { planReconnect } from "../core/reconnect.js";
 import { chromeStorage } from "../storage.js";
 import { MOCK_QUEUE } from "./mock-queue.js";
@@ -586,32 +590,58 @@ document.addEventListener("mousemove", showHud);
 /* ---- queue ------------------------------------------------------------ */
 
 /**
- * Append new items and refresh ones we already hold, keeping the current
- * index valid. Items are refreshed in place because the worker attaches
- * replies to posts that are already queued.
+ * Bring the player's queue into line with the stored one.
+ *
+ * This used to only ever append: cards the worker had dropped — watched,
+ * or evicted as stale — stayed in this array for the life of the page, and
+ * the channel went on playing them. That is the bug behind "no images, no
+ * comments, nothing I fix ever shows up":
+ *
+ *  - a card the worker no longer holds cannot be given replies. It answers
+ *    "not queued", which is not a temporary refusal, so the card is never
+ *    asked about again and its rails stay empty for good;
+ *  - a card that old was read by a collector that has since been fixed, so
+ *    it is also a card with no picture.
+ *
+ * Items are refreshed in place where they survive, because the worker
+ * attaches replies to posts that are already queued.
  */
-function mergeIntoQueue(items) {
-  const positions = new Map(queue.map((item, index) => [item.id, index]));
-  let added = 0;
+function syncQueue(items) {
+  const before = new Map(queue.map((item) => [item.id, item]));
+  const { queue: next, removed } = reconcileQueue(queue, items, {
+    keepIds: state.currentId ? [state.currentId] : [],
+  });
 
-  for (const item of items) {
-    const at = positions.get(item.id);
-    if (at === undefined) {
-      positions.set(item.id, queue.length);
-      queue.push(item);
+  let added = 0;
+  for (const item of next) {
+    const had = before.get(item.id);
+    if (!had) {
       added += 1;
-    } else {
-      const gainedReplies =
-        usableReplies(item).length > usableReplies(queue[at]).length;
-      queue[at] = item;
-      // The replies for this card have just landed, and it is the card being
-      // watched: put them on screen rather than making them wait for the
-      // next one, which is what "I do not see comments" looked like.
-      if (gainedReplies && item.id === state.currentId) refreshRails(item);
+      continue;
+    }
+    // The replies for this card have just landed, and it is the card being
+    // watched: put them on screen rather than making them wait for the
+    // next one, which is what "I do not see comments" looked like.
+    if (
+      item.id === state.currentId &&
+      usableReplies(item).length > usableReplies(had).length
+    ) {
+      refreshRails(item);
     }
   }
 
-  if (added) refreshPosition();
+  queue.length = 0;
+  queue.push(...next);
+
+  // A card that has left the queue is askable again if it ever comes back.
+  for (const id of removed) state.repliesRequested.delete(id);
+
+  // Follow the card on screen: the array under it has just been rebuilt.
+  const at = queue.findIndex((item) => item.id === state.currentId);
+  state.index =
+    at >= 0 ? at : Math.min(state.index, Math.max(queue.length - 1, 0));
+
+  refreshPosition();
   return added;
 }
 
@@ -628,6 +658,14 @@ function prefetchReplies(fromIndex) {
 
     state.repliesRequested.add(id);
     sendToWorker({ type: "REQUEST_REPLIES", id }).then((reply) => {
+      // A card the worker does not hold is a card that can never have
+      // replies, and it used to fail in silence. If this appears, the two
+      // copies of the queue have drifted apart again.
+      if (reply?.reason === "not queued") {
+        console.warn(
+          `[idiotbox] ${id} is not in the worker's queue, so it cannot get replies`,
+        );
+      }
       // Anything temporary — busy, cooling down, not rendered yet — must
       // leave the card askable again, or it stays bare for good.
       if (reply?.retry || !reply) state.repliesRequested.delete(id);
@@ -929,7 +967,7 @@ async function main() {
 
   const stored = IN_EXTENSION ? await queueManager.all() : [];
   const initial = FORCE_EMPTY ? [] : USE_MOCK ? MOCK_QUEUE : stored;
-  mergeIntoQueue(initial);
+  syncQueue(initial);
 
   if (!USE_MOCK && IN_EXTENSION) {
     // The worker writes straight to storage, so new items show up here
@@ -942,7 +980,7 @@ async function main() {
         applySettings(resolveSettings(changes[SETTINGS_KEY].newValue));
 
       if (!changes[QUEUE_KEY]) return;
-      const added = mergeIntoQueue(changes[QUEUE_KEY].newValue ?? []);
+      const added = syncQueue(changes[QUEUE_KEY].newValue ?? []);
       if (added && emptyEl.hidden === false) {
         emptyEl.hidden = true;
         if (state.index < 0) show(0);
@@ -989,5 +1027,5 @@ main();
  * extension itself.
  */
 if (USE_MOCK) {
-  window.__idiotbox = { state, queue, show, mergeIntoQueue, refreshRails };
+  window.__idiotbox = { state, queue, show, syncQueue, refreshRails };
 }
