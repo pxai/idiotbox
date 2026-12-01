@@ -422,11 +422,16 @@ function buildCard(item) {
     const media = el("div", "media");
     const source = shown.media.find((m) => m.type !== "none");
 
-    if (type === "video") {
+    // X's GIFs are short silent mp4s: looped, on a picture's timer.
+    const loopingGif = type === "gif" && /\.mp4(\?|$)/i.test(source.url);
+
+    if (type === "video" || loopingGif) {
       video = el("video");
       video.src = source.url;
+      if (source.poster) video.poster = source.poster;
       video.autoplay = true;
-      video.muted = state.muted;
+      video.muted = loopingGif || state.muted;
+      video.loop = loopingGif;
       video.playsInline = true;
       video.preload = "auto";
       media.append(video);
@@ -468,7 +473,8 @@ function buildCard(item) {
   fragment.append(content);
   fragment.append(rightRail);
 
-  return { fragment, isTextOnly: type === "none", video, showLeft, showRight };
+  const poster = shown.media.find((m) => m.type !== "none")?.poster ?? null;
+  return { fragment, isTextOnly: type === "none", video, poster, showLeft, showRight };
 }
 
 /* ---- the loop --------------------------------------------------------- */
@@ -503,7 +509,8 @@ function show(index, part = 0) {
   const incoming = layers[next];
   const outgoing = layers[state.activeLayer];
 
-  const { fragment, isTextOnly, video, showLeft, showRight } = buildCard(item);
+  const { fragment, isTextOnly, video, poster, showLeft, showRight } =
+    buildCard(item);
   incoming.replaceChildren(fragment);
   incoming.classList.toggle("is-text", isTextOnly);
   incoming.classList.toggle("has-left", showLeft);
@@ -526,9 +533,24 @@ function show(index, part = 0) {
     video.addEventListener("ended", () => {
       if (state.index === index) advance(1);
     });
-    // A video that cannot load must not stall the channel.
+    // A video that cannot load must not stall the channel. With a poster
+    // the card stays, as the still it would have been before we could play
+    // X's videos at all; without one it is skipped.
     video.addEventListener("error", () => {
-      if (state.index === index) advance(1);
+      if (state.index !== index) return;
+      if (!poster) return advance(1);
+
+      const img = el("img");
+      img.src = poster;
+      img.alt = item.text || "post image";
+      img.classList.add("ken-burns");
+      video.replaceWith(img);
+      state.dwell = dwellFor(
+        { ...shownPage(item), media: [{ type: "image", url: poster }] },
+        state.settings.timing,
+      );
+      state.elapsedBefore = 0;
+      state.startedAt = performance.now();
     });
     video.play().catch(() => {
       /* autoplay refused; the cap timer in tick() still advances us */

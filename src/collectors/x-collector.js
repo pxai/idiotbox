@@ -148,6 +148,84 @@ function extractVisibleItems() {
 }
 
 /**
+ * Injected **in the page's own world**: the playable video behind each post.
+ *
+ * X plays timeline video from a `blob:` url — a MediaSource only the page
+ * that made it can use — so the `<video>` element is no help. But the page
+ * keeps the whole tweet in memory, and its React props carry the same
+ * `video_info.variants` list X's own player picks from: plain mp4 files on
+ * video.twimg.com, at several sizes. Measured on a live home timeline, every
+ * post with a video had them (4 of 4); the two that did not were adverts,
+ * which the collector drops anyway.
+ *
+ * Read only: this walks props the page already holds and changes nothing.
+ * React's fiber is an expando on the DOM node, invisible from an isolated
+ * content script, which is why this one runs in the page's world.
+ *
+ * @returns {Record<string, {variants: {url: string, bitrate: number|null}[],
+ *           aspectRatio: number|null, poster: string|null, gif: boolean}>}
+ *          keyed by status id
+ */
+function extractMediaSources() {
+  const tweetOf = (article) => {
+    const key = Object.keys(article).find((name) => name.startsWith('__reactFiber$'));
+    let fiber = key ? article[key] : null;
+    for (let depth = 0; fiber && depth < 40; depth += 1, fiber = fiber.return) {
+      const tweet = fiber.memoizedProps?.tweet;
+      if (tweet && typeof tweet === 'object') return tweet;
+    }
+    return null;
+  };
+
+  const sources = {};
+  for (const article of document.querySelectorAll('article[data-testid="tweet"]')) {
+    try {
+      const link = article.querySelector('time[datetime]')?.closest('a[href*="/status/"]');
+      const id = /\/status\/(\d+)/.exec(link?.href ?? '')?.[1];
+      if (!id) continue;
+
+      const tweet = tweetOf(article);
+      if (!tweet) continue;
+
+      // The video may belong to what this post reposts or quotes.
+      const holders = [
+        tweet,
+        tweet.legacy,
+        tweet.retweeted_status,
+        tweet.retweeted_status?.legacy,
+        tweet.quoted_status,
+        tweet.quoted_status?.legacy,
+      ].filter((holder) => holder && typeof holder === 'object');
+
+      const media = holders
+        .flatMap((holder) => holder.extended_entities?.media ?? [])
+        .find((entry) => entry?.type === 'video' || entry?.type === 'animated_gif');
+      if (!media) continue;
+
+      const variants = (media.video_info?.variants ?? [])
+        .filter((variant) => variant?.content_type === 'video/mp4' && typeof variant.url === 'string')
+        .map((variant) => ({
+          url: variant.url,
+          bitrate: Number.isFinite(variant.bitrate) ? variant.bitrate : null,
+        }));
+      if (!variants.length) continue;
+
+      const [width, height] = media.video_info?.aspect_ratio ?? [];
+      sources[id] = {
+        variants,
+        aspectRatio: width > 0 && height > 0 ? width / height : null,
+        poster: typeof media.media_url_https === 'string' ? media.media_url_https : null,
+        gif: media.type === 'animated_gif',
+      };
+    } catch {
+      // One odd post must not cost us the others' videos.
+    }
+  }
+
+  return sources;
+}
+
+/**
  * Injected, on a post page: have the replies rendered yet?
  *
  * More than one article means the page has drawn something beyond the post
@@ -388,6 +466,39 @@ export function normalizeXReply(raw) {
   };
 }
 
+/**
+ * Biggest file worth streaming to a television that never stops. 1080p on X
+ * runs at about 10 Mbit/s; 720p at about 2 Mbit/s and looks fine from a sofa.
+ */
+export const MAX_VIDEO_BITRATE = 2_500_000;
+
+/** Only X's own video host, over https: nothing else is played. */
+function isXVideoUrl(url) {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' && parsed.hostname === 'video.twimg.com';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The mp4 to play out of X's variant list. Pure.
+ *
+ * The best one under the bitrate ceiling, or the smallest if every one is
+ * over it. Null when there is nothing playable.
+ */
+export function pickVideoVariant(variants, maxBitrate = MAX_VIDEO_BITRATE) {
+  const playable = (Array.isArray(variants) ? variants : [])
+    .filter((variant) => isXVideoUrl(variant?.url))
+    .map((variant) => ({ url: variant.url, bitrate: Number.isFinite(variant.bitrate) ? variant.bitrate : 0 }))
+    .sort((a, b) => a.bitrate - b.bitrate);
+  if (!playable.length) return null;
+
+  const fits = playable.filter((variant) => variant.bitrate <= maxBitrate);
+  return (fits.length ? fits[fits.length - 1] : playable[0]).url;
+}
+
 /** Status id out of a permalink; this is what makes ids stable for dedup. */
 export function statusIdFrom(permalink) {
   const match = /\/status\/(\d+)/.exec(permalink ?? '');
@@ -413,7 +524,20 @@ export function normalizeXPost(raw, now = Date.now()) {
   // empty media array, picture and all. A post is never left with nothing
   // to show while there is a url in hand.
   const playableVideo = raw.videoUrl && !raw.videoUrl.startsWith('blob:');
-  if (playableVideo) {
+  // The mp4 the page keeps behind its blob, when we could read it. Played
+  // with its poster as a fallback should the file ever refuse to load.
+  const source = raw.mediaSource;
+  const mp4 = source ? pickVideoVariant(source.variants) : null;
+  if (mp4) {
+    media.push({
+      // A GIF on X is a short silent mp4. It loops for a picture's time
+      // rather than ending the card after two seconds.
+      type: source.gif ? 'gif' : 'video',
+      url: mp4,
+      aspectRatio: Number.isFinite(source.aspectRatio) ? source.aspectRatio : null,
+      poster: source.poster ?? raw.videoPoster ?? null,
+    });
+  } else if (playableVideo) {
     media.push({ type: 'video', url: raw.videoUrl, aspectRatio: null });
   } else if (raw.imageUrl) {
     media.push({ type: 'image', url: raw.imageUrl, aspectRatio: null });
@@ -459,8 +583,16 @@ export class XCollector extends BaseCollector {
         isReady,
         isListReady,
         countCards,
+        extractMediaSources,
       },
     });
+  }
+
+  /** Attach the video the page holds for this post, if it holds one. */
+  enrich(raw, sources) {
+    const id = statusIdFrom(raw?.permalink);
+    const source = id && sources ? sources[id] : null;
+    return source ? { ...raw, mediaSource: source } : raw;
   }
 
   normalize(raw, now = Date.now()) {

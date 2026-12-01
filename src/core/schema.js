@@ -7,7 +7,7 @@ export const PLATFORMS = ['x', 'reddit', 'instagram'];
 export const MEDIA_TYPES = ['image', 'video', 'gif', 'none'];
 
 /**
- * @typedef {{type: 'image'|'video'|'gif'|'none', url: string|null, aspectRatio: number|null}} Media
+ * @typedef {{type: 'image'|'video'|'gif'|'none', url: string|null, aspectRatio: number|null, poster?: string|null}} Media
  * @typedef {{name: string, handle: string, avatarUrl: string|null}} Author
  * @typedef {{likes: number|null, reposts: number|null, replies: number|null}} Metrics
  * @typedef {{author: Author, text: string, metrics: Metrics, score: number|null}} Reply
@@ -73,6 +73,9 @@ export function makeItem({
       type: m.type ?? 'none',
       url: m.url ?? null,
       aspectRatio: m.aspectRatio ?? null,
+      // A still for a video: shown while it loads, and instead of it if the
+      // file will not play. Only present when there is one.
+      ...(m.poster ? { poster: m.poster } : {}),
     })),
     replies: replies.map((reply) => ({
       author: {

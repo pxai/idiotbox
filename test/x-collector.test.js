@@ -7,6 +7,7 @@ import {
   normalizeXPost,
   normalizeXReply,
   normalizeXThread,
+  pickVideoVariant,
   statusIdFrom,
   trendSearchUrl,
 } from '../src/collectors/x-collector.js';
@@ -292,4 +293,116 @@ test('a count X left out is null, and likes fall back to the like button', () =>
     likeLabel: '7 Likes. Like',
   });
   assert.deepEqual(item.metrics, { likes: 7, reposts: null, replies: null });
+});
+
+const VARIANTS = [
+  { url: 'https://video.twimg.com/v/320x568/a.mp4?tag=29', bitrate: 632000 },
+  { url: 'https://video.twimg.com/v/720x1280/c.mp4?tag=29', bitrate: 2176000 },
+  { url: 'https://video.twimg.com/v/1080x1920/d.mp4?tag=29', bitrate: 10368000 },
+  { url: 'https://video.twimg.com/v/480x852/b.mp4?tag=29', bitrate: 950000 },
+];
+
+test('the video variant picked is the best one under the bitrate ceiling', () => {
+  // The real list for a live post, shuffled: 1080p is 10 Mbit/s, 720p is 2.
+  assert.equal(pickVideoVariant(VARIANTS), 'https://video.twimg.com/v/720x1280/c.mp4?tag=29');
+});
+
+test('when every variant is over the ceiling the smallest is picked', () => {
+  assert.equal(
+    pickVideoVariant(VARIANTS, 100_000),
+    'https://video.twimg.com/v/320x568/a.mp4?tag=29',
+  );
+});
+
+test('nothing but https on video.twimg.com is ever played', () => {
+  assert.equal(
+    pickVideoVariant([
+      { url: 'http://video.twimg.com/v/a.mp4', bitrate: 1 },
+      { url: 'https://evil.example/v/a.mp4', bitrate: 2 },
+      { url: 'blob:https://x.com/123', bitrate: 3 },
+      { url: 'not a url', bitrate: 4 },
+    ]),
+    null,
+  );
+  assert.equal(pickVideoVariant(undefined), null);
+});
+
+test('a post whose page holds the mp4 becomes a playable video with its poster', () => {
+  const item = normalizeXPost({
+    permalink: 'https://x.com/a/status/7',
+    text: 'animals',
+    videoUrl: 'blob:https://x.com/abc',
+    videoPoster: 'https://pbs.twimg.com/thumb.jpg',
+    mediaSource: { variants: VARIANTS, aspectRatio: 9 / 16, poster: 'https://pbs.twimg.com/p.jpg', gif: false },
+  });
+  assert.deepEqual(item.media, [
+    {
+      type: 'video',
+      url: 'https://video.twimg.com/v/720x1280/c.mp4?tag=29',
+      aspectRatio: 9 / 16,
+      poster: 'https://pbs.twimg.com/p.jpg',
+    },
+  ]);
+  assert.ok(isValidItem(item));
+});
+
+test('an X GIF is a looping gif card, not a two-second video', () => {
+  const item = normalizeXPost({
+    permalink: 'https://x.com/a/status/8',
+    text: '',
+    mediaSource: { variants: [VARIANTS[0]], aspectRatio: 1, poster: null, gif: true },
+  });
+  assert.equal(item.media[0].type, 'gif');
+});
+
+test('with no playable variant the post keeps its poster still, as before', () => {
+  const item = normalizeXPost({
+    permalink: 'https://x.com/a/status/9',
+    text: 'hi',
+    videoUrl: 'blob:https://x.com/abc',
+    videoPoster: 'https://pbs.twimg.com/thumb.jpg',
+    mediaSource: { variants: [{ url: 'blob:https://x.com/abc', bitrate: 1 }], gif: false },
+  });
+  assert.deepEqual(item.media, [
+    { type: 'image', url: 'https://pbs.twimg.com/thumb.jpg', aspectRatio: null },
+  ]);
+});
+
+test('the collector reads video sources in the page world and attaches them by status id', async () => {
+  const calls = [];
+  const answers = {
+    extractVisibleItems: [
+      { permalink: 'https://x.com/a/status/7', text: 'with video', videoUrl: 'blob:https://x.com/1' },
+      { permalink: 'https://x.com/a/status/8', text: 'text only' },
+    ],
+    extractMediaSources: { 7: { variants: VARIANTS, aspectRatio: null, poster: null, gif: false } },
+  };
+  globalThis.chrome = {
+    scripting: {
+      executeScript: async ({ func, world }) => {
+        calls.push([func.name, world ?? 'ISOLATED']);
+        return [{ result: answers[func.name] }];
+      },
+    },
+  };
+  const items = await new XCollector().bindTo(1).extractVisibleItems();
+  assert.deepEqual(calls, [
+    ['extractVisibleItems', 'ISOLATED'],
+    ['extractMediaSources', 'MAIN'],
+  ]);
+  assert.equal(items[0].media[0].type, 'video');
+  assert.equal(items[1].media.length, 0);
+});
+
+test('a failure reading video sources costs the videos, not the batch', async () => {
+  globalThis.chrome = {
+    scripting: {
+      executeScript: async ({ func }) => {
+        if (func.name === 'extractMediaSources') throw new Error('frame went away');
+        return [{ result: [{ permalink: 'https://x.com/a/status/7', text: 'still here' }] }];
+      },
+    },
+  };
+  const items = await new XCollector().bindTo(1).extractVisibleItems();
+  assert.equal(items.length, 1);
 });

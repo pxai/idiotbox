@@ -26,8 +26,11 @@
  * 4 — X replies can be read at all. Our tab is hidden and X does not draw a
  *     post's replies for a hidden page, so every X card was tried three
  *     times, found "no replies", and marked as done. Those marks are wrong.
+ * 5 — X videos play. Cards collected before carry the poster still in their
+ *     place, and their ids are in the seen list, so without this they would
+ *     never come back as the video.
  */
-export const COLLECTOR_EPOCH = 4;
+export const COLLECTOR_EPOCH = 5;
 
 export const EPOCH_KEY = 'collectorEpoch';
 

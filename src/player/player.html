@@ -3,6 +3,11 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- X's video host refuses any request that names another site as its
+         referrer (403), and plays it for one that names none. Sending none
+         is also simply the private default: no platform learns from us that
+         its media is being shown somewhere else. -->
+    <meta name="referrer" content="no-referrer" />
     <title>Idiotbox</title>
     <link rel="stylesheet" href="player.css" />
   </head>
