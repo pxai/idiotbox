@@ -15,6 +15,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The build numbers itself from the commit count (scripts/version.js),
+          # which a shallow clone would get wrong.
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -67,7 +71,6 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       # ...and every PR gets the same thing as a comment, updated in place.
-      # ...and every PR gets the same thing as a comment, updated in place.
       - name: Comment the download link on the PR
         if: github.event_name == 'pull_request'
         uses: actions/github-script@v7
@@ -102,3 +105,96 @@ jobs:
             } else {
               await github.rest.issues.createComment({ owner, repo, issue_number, body });
             }
+
+  # Every merge to master goes to the Chrome Web Store, as the exact zip the
+  # build job tested. Off until the store credentials are added as secrets
+  # (see RELEASING.md); until then it says so and succeeds.
+  release:
+    needs: build
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    # An environment so the secrets live apart from the repo's, and so
+    # releases can be made to wait for an approval in Settings → Environments.
+    environment: chrome-web-store
+    # One upload at a time, in merge order: the store rejects a version that
+    # is not higher than the last one it took.
+    concurrency:
+      group: chrome-web-store
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: idiotbox-zip
+          path: dist
+
+      - name: Upload and publish to the Chrome Web Store
+        env:
+          CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+          PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
+          EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "$CLIENT_ID" ] || [ -z "$CLIENT_SECRET" ] || [ -z "$REFRESH_TOKEN" ] \
+             || [ -z "$PUBLISHER_ID" ] || [ -z "$EXTENSION_ID" ]; then
+            echo "::notice::Chrome Web Store secrets are not set; skipping the release. See RELEASING.md."
+            exit 0
+          fi
+
+          zip=$(ls dist/idiotbox-*.zip)
+          version=${zip#dist/idiotbox-}; version=${version%.zip}
+          echo "Releasing $version"
+
+          token=$(curl -sS --fail-with-body https://oauth2.googleapis.com/token \
+            --data-urlencode "client_id=$CLIENT_ID" \
+            --data-urlencode "client_secret=$CLIENT_SECRET" \
+            --data-urlencode "refresh_token=$REFRESH_TOKEN" \
+            --data-urlencode "grant_type=refresh_token" | jq -r '.access_token // empty')
+          if [ -z "$token" ]; then
+            echo "::error::Could not get an access token. Check CWS_CLIENT_ID, CWS_CLIENT_SECRET and CWS_REFRESH_TOKEN."
+            exit 1
+          fi
+          echo "::add-mask::$token"
+
+          api=https://chromewebstore.googleapis.com
+          item="publishers/$PUBLISHER_ID/items/$EXTENSION_ID"
+
+          upload=$(curl -sS -X POST -H "Authorization: Bearer $token" \
+            -T "$zip" "$api/upload/v2/$item:upload")
+          echo "$upload" | jq '{uploadState, crxVersion}' || echo "$upload"
+          state=$(echo "$upload" | jq -r '.uploadState // empty')
+
+          # The upload can finish after it returns; wait for it, briefly.
+          for _ in 1 2 3 4 5 6 7 8 9 10; do
+            case "$state" in IN_PROGRESS|UPLOAD_IN_PROGRESS) ;; *) break ;; esac
+            sleep 6
+            state=$(curl -sS -H "Authorization: Bearer $token" "$api/v2/$item:fetchStatus" \
+              | jq -r '.lastAsyncUploadState // empty')
+          done
+
+          if [ "$state" != "SUCCEEDED" ]; then
+            echo "::error::Upload of $version ended as '${state:-unknown}'. A version that is not higher than the published one is the usual cause."
+            echo "$upload"
+            exit 1
+          fi
+
+          # Submits for review; the store publishes it once approved.
+          publish=$(curl -sS -X POST -H "Authorization: Bearer $token" \
+            -H "Content-Type: application/json" -d '{"publishType":"DEFAULT_PUBLISH"}' \
+            "$api/v2/$item:publish")
+          echo "$publish" | jq . || echo "$publish"
+          if echo "$publish" | jq -e '.error' >/dev/null 2>&1; then
+            echo "::error::Publish request for $version was refused."
+            exit 1
+          fi
+
+          {
+            echo "## Chrome Web Store"
+            echo
+            echo "Uploaded **$version** and submitted it for review."
+            echo "It goes live once the review passes."
+          } >> "$GITHUB_STEP_SUMMARY"

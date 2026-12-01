@@ -63,6 +63,11 @@ npm run build        # manifest check + dist/idiotbox/ + dist/idiotbox-<ver>.zip
 npm run verify       # all three — run this before you finish
 ```
 
+Don't bump the version by hand for an ordinary change. The build numbers itself: the patch is
+the commit count, and every merge to `master` is uploaded to the Web Store. Only raise
+major.minor in `package.json` and `manifest.json` together, when a release is worth naming. See
+[RELEASING.md](./RELEASING.md).
+
 What to test, and what not to:
 
 - **Do** unit-test everything in `src/core/`: schema validation, dedup windowing, queue ordering

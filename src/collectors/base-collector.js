@@ -458,11 +458,12 @@ export class BaseCollector {
    */
   async extractVisibleItems() {
     const raw = (await this.#inject(this.page.extractVisibleItems)) ?? [];
+    const sources = await this.#mediaSources();
     const items = [];
 
     for (const entry of raw) {
       try {
-        const item = this.normalize(entry);
+        const item = this.normalize(this.enrich(entry, sources));
         if (!item) continue;
         const errors = validateItem(item);
         if (errors.length) {
@@ -476,6 +477,28 @@ export class BaseCollector {
     }
 
     return items;
+  }
+
+  /**
+   * What the page holds about its media beyond what the DOM shows — on X,
+   * the mp4 behind a video that plays from a `blob:`. Read in the page's own
+   * world, because that is where it lives. Optional: a failure here costs a
+   * video, never the batch, so it is caught and the posts go out without.
+   */
+  async #mediaSources() {
+    if (typeof this.page.extractMediaSources !== 'function') return null;
+    try {
+      const sources = await this.#inject(this.page.extractMediaSources, { world: 'MAIN' });
+      return sources && typeof sources === 'object' ? sources : null;
+    } catch (error) {
+      console.warn(`[${this.platform}] could not read media sources:`, error.message);
+      return null;
+    }
+  }
+
+  /** Merge `#mediaSources` into one raw post. The default leaves it alone. */
+  enrich(raw) {
+    return raw;
   }
 
   /**
